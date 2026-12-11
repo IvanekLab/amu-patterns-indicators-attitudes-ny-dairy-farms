@@ -1,0 +1,2393 @@
+---
+title: "audio_analysis_FINAL_v4"
+output: html_document
+date: "2026-12-09"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# 0 | Prepare for analysis
+
+## Save outputs?
+```{r}
+save_outputs <- TRUE
+
+# out_dir <- "C:/Users/kjk239/OneDrive - Cornell University/Research/Ivanek/AUDIO Paper/audio_paper_v7"
+
+out_dir <- "C:/Users/18479/OneDrive - Cornell University/Research/Ivanek/AUDIO Paper/audio_paper_v7"
+
+out_dir <- normalizePath(out_dir, mustWork = FALSE)
+
+out_path <- function(filename) file.path(out_dir, filename)
+```
+
+## 0.1 | Load package dependencies
+```{r}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(patchwork)
+library(corrplot)
+library(GGally)
+library(lubridate)
+library(nlme)
+library(purrr)
+library(treemap)
+library(treemapify)
+library(RColorBrewer)
+library(officer)
+library(flextable)
+library(scales)
+library(emmeans)
+library(writexl)
+library(pals)
+library(car)
+library(forcats)
+library(cowplot)
+```
+
+## 0.2 | Set working directory
+```{r}
+# setwd("C:/Users/18479/OneDrive - Cornell University/Research/Ivanek/AUDIO Paper/AUDIO 3.0/AUDIO3.0")
+# setwd("C:/Users/kjk239/OneDrive - Cornell University/Research/Ivanek/AUDIO Paper/AUDIO 3.0/AUDIO3.0")
+```
+
+## 0.3 | Read in local functions
+```{r}
+source("assign_event_code.R")
+source("assign_event_code2.R")
+source("merge_protocols.R")
+source("assign_weights.R")
+source("assign_protocol.R")
+source("assign_mL.R")
+source("derived1.R")
+source("derived2.R")
+source("count_indicators.R")
+source("calc_count_indicators.R")
+source("mass_indicators.R")
+source("calc_mass_indicators.R")
+source("calc_wfp.R")
+source("calc_dose_indicators.R")
+#source("dose_indicators.R")
+
+# Overriding for simplicity-- only calculating few dose-AUI, no need to read in whole fxn
+dose_indicators <- function(derived_df, derived_df2, wfp, np_bar){
+  nDDDP <- derived_df2$mP / (derived_df2$DDDP * wfp * np_bar)
+  nADD_kga_100_ttx <- (100 * sum(derived_df2$prep_cell)) / derived_df2$K
+  return(list(
+    nADD_kga_100_ttx = round(nADD_kga_100_ttx,2),
+    nDDDP = round(nDDDP,3)
+  ))
+}
+```
+
+## 0.4 | Read in data
+
+### 0.4.1 | Read in treated animals
+```{r}
+farms <- 1:5
+
+weekly_inventory_1 <- read.csv("farm1_weekly_inventory.csv")
+weekly_inventory_2 <- read.csv("farm2_weekly_inventory.csv")
+weekly_inventory_3 <- read.csv("farm3_weekly_inventory.csv")
+weekly_inventory_4 <- read.csv("farm4_weekly_inventory.csv")
+weekly_inventory_5 <- read.csv("farm5_weekly_inventory.csv")
+
+inv_list <- list(
+  farm1 = weekly_inventory_1,
+  farm2 = weekly_inventory_2,
+  farm3 = weekly_inventory_3,
+  farm4 = weekly_inventory_4,
+  farm5 = weekly_inventory_5)
+
+raw1 <- read.csv("farm1treatments_ORIGINAL.csv")
+raw2 <- read.csv("farm2treatments_ORIGINAL.csv")
+raw3 <- read.csv("farm3treatments_ORIGINAL.csv")
+raw4 <- read.csv("farm4treatments_ORIGINAL.csv")
+raw5 <- read.csv("farm5treatments_ORIGINAL.csv")
+
+raw_list <- list(
+  farm1 = raw1,
+  farm2 = raw2,
+  farm3 = raw3,
+  farm4 = raw4,
+  farm5 = raw5
+)
+
+treated_animals_1 <- read.csv("farm1_treated_animals_FINAL.csv")
+treated_animals_2 <- read.csv("farm2_treated_animals_FINAL.csv")
+treated_animals_3 <- read.csv("farm3_treated_animals_FINAL.csv")
+treated_animals_4 <- read.csv("farm4_treated_animals_FINAL.csv")
+treated_animals_5 <- read.csv("farm5_treated_animals_FINAL.csv")
+
+treatments <- list(
+  farm1 = treated_animals_1,
+  farm2 = treated_animals_2,
+  farm3 = treated_animals_3,
+  farm4 = treated_animals_4,
+  farm5 = treated_animals_5
+)
+```
+
+### 0.4.2 | Read in protocols
+```{r}
+protocols_1 <- read.csv("farm1_protocols_FINAL.csv")
+protocols_2 <- read.csv("farm2_protocols_FINAL.csv")
+protocols_3 <- read.csv("farm3_protocols_FINAL.csv")
+protocols_4 <- read.csv("farm4_protocols_FINAL.csv")
+protocols_5 <- read.csv("farm5_protocols_FINAL.csv")
+
+protocols <- list(
+  farm1 = protocols_1,
+  farm2 = protocols_2,
+  farm3 = protocols_3,
+  farm4 = protocols_4,
+  farm5 = protocols_5
+)
+```
+
+### 0.4.3 | Read in context
+```{r}
+context <- read.csv("context_FINAL.csv")
+
+for (i in 1:nrow(context)) {
+
+  farm_id <- context$farm[i]
+
+  for (column in names(context)) {
+    if (column != "farm") {
+      new_name <- paste0(farm_id, "_", column)
+      assign(new_name, context[i, column], envir = .GlobalEnv)
+    }
+  }
+
+  total_cows <- sum(context$np_bar_lact1[i],
+                    context$np_bar_lact2[i],
+                    context$np_bar_lact3[i],
+                    context$np_bar_lact4[i],
+                    context$np_bar_lact5up[i],
+                    na.rm = TRUE)
+  assign(paste0(farm_id, "_np_bar_cow"), round(total_cows), envir = .GlobalEnv)
+
+  total_youngstock <- sum(context$np_bar_y060[i],
+                          context$np_bar_y61180[i],
+                          context$np_bar_y181365[i],
+                          context$np_bar_y365up[i],
+                          na.rm = TRUE)
+  assign(paste0(farm_id, "_np_bar_youngstock"), round(total_youngstock), envir = .GlobalEnv)
+}
+
+rm(i, farm_id, column, new_name, total_cows, total_youngstock)
+```
+
+### 0.4.4 | Read in metadata
+```{r}
+antibiotics <- read.csv("antibiotic_metadata.csv")
+calf_growth <- read.csv("calf_growth.csv")
+cow_growth <- read.csv("cow_growth.csv")
+```
+
+## 0.5 | Preprocess data
+
+### 0.5.1 | Recode events
+```{r}
+for (i in farms) {
+  cleaned_df <- assign_event_code(treatments[[i]])
+  cleaned_df <- assign_event_code2(cleaned_df)
+  assign(paste0("treated_animals_", i), cleaned_df, envir = .GlobalEnv)
+}
+
+for (i in farms) {
+  cleaned_df <- assign_event_code(raw_list[[i]])
+  cleaned_df <- assign_event_code2(cleaned_df)
+  assign(paste0("raw", i), cleaned_df, envir = .GlobalEnv)
+}
+
+raw_list <- list(
+  farm1 = raw1,
+  farm2 = raw2,
+  farm3 = raw3,
+  farm4 = raw4,
+  farm5 = raw5
+)
+
+treatments <- list(
+  farm1 = treated_animals_1,
+  farm2 = treated_animals_2,
+  farm3 = treated_animals_3,
+  farm4 = treated_animals_4,
+  farm5 = treated_animals_5
+)
+
+rm(cleaned_df, i)
+```
+
+### 0.5.2 | Assign antibiotic administrations
+```{r}
+for (i in farms) {
+  treated_name <- paste0("treated_animals_", i)
+  protocol_name <- paste0("protocols_", i)
+  treated_df <- get(treated_name)
+  protocol_df <- get(protocol_name)
+  updated_df <- assign_protocol(treated_df, protocol_df)
+  assign(treated_name, updated_df, envir = .GlobalEnv)
+}
+
+for (i in farms) {
+  treated_name <- paste0("treated_animals_", i)
+  df <- get(treated_name)
+  df <- assign_weights(df,
+    cow_growth = cow_growth,
+    calf_growth = calf_growth)
+  df <- assign_mL(df)
+  df <- merge_protocols(df, antibiotics)
+  df <- derived1(df)
+  assign(treated_name, df, envir = .GlobalEnv)
+}
+
+wp_cow <- 657.26
+
+wp_youngstock <- 318.57
+
+wp_wholefarm <- 521.83
+
+treatments <- list(
+  farm1 = treated_animals_1,
+  farm2 = treated_animals_2,
+  farm3 = treated_animals_3,
+  farm4 = treated_animals_4,
+  farm5 = treated_animals_5
+)
+
+rm(treated_name, protocol_name, df, i, treated_df, updated_df, protocol_df)
+```
+
+### 0.5.3 | Define cows vs youngstock
+```{r}
+for (i in farms) {
+  df <- get(paste0("treated_animals_", i))
+  lact_num <- as.numeric(df$lact)
+  cows <- df[!is.na(lact_num) & lact_num > 0, ]
+  youngstock <- df[!is.na(lact_num) & lact_num < 1, ]
+  assign(paste0("treated_cows_", i), cows, envir = .GlobalEnv)
+  assign(paste0("treated_youngstock_", i), youngstock, envir = .GlobalEnv)
+}
+
+treatments_cows <- list(
+  farm1 = treated_cows_1,
+  farm2 = treated_cows_2,
+  farm3 = treated_cows_3,
+  farm4 = treated_cows_4,
+  farm5 = treated_cows_5
+)
+
+treatments_youngstock <- list(
+  farm1 = treated_youngstock_1,
+  farm2 = treated_youngstock_2,
+  farm3 = treated_youngstock_3,
+  farm4 = treated_youngstock_4,
+  farm5 = treated_youngstock_5
+)
+
+rm(df, lact_num, cows, youngstock, i)
+```
+
+### 0.5.4 | Calculate wfp
+```{r}
+subgroups <- c("y060", "y61180", "y181365", "y365up",
+               "lact1", "lact2", "lact3", "lact4", "lact5up")
+
+for (i in farms) {
+  farm_tag <- paste0("farm", i)
+  
+  subgroup_vars <- paste0(farm_tag, "_np_bar_", subgroups)
+  
+  subgroup_values <- sapply(subgroup_vars, function(v) {
+    val <- get0(v)
+    if (is.null(val)) 0 else as.numeric(val)
+  })
+  
+  total_np_bar <- sum(subgroup_values, na.rm = TRUE)
+  
+  assign(paste0(farm_tag, "_np_bar"), total_np_bar, envir = .GlobalEnv)
+}
+
+calc_wfp(farms)
+
+herds <- list(
+  farm1 = farm1_np_bar,
+  farm2 = farm2_np_bar,
+  farm3 = farm3_np_bar,
+  farm4 = farm4_np_bar,
+  farm5 = farm5_np_bar
+)
+
+rm(i, farm_tag, subgroups, subgroup_vars, subgroup_values, total_np_bar)
+```
+
+# 1 | Report results
+
+## 1.1 | Tables and figures
+
+### 1.1.1 | Summary of dataset (Table 1)
+```{r}
+summary_table <- data.frame(
+  farm = paste0("farm", farms),
+  size = sapply(farms, \(i) get(paste0("farm", i, "_np_bar"))),
+  n_health_events = sapply(raw_list, nrow),
+  n_regimens = sapply(farms, function(i) nrow(get(paste0("treated_animals_", i)))),
+  n_animals = sapply(farms, function(i) length(unique(get(paste0("treated_animals_", i))$id))),
+  n_protocols = sapply(farms, function(i) sum(get(paste0("protocols_", i))$orig))
+)
+
+if (save_outputs) {
+  write.csv(summary_table, out_path("table.summary_table.csv"), row.names = FALSE)
+}
+```
+
+## 1.2 | Herd composition (Figures 1 and S1)
+```{r}
+inventory_df <- context %>%
+  select(farm,
+         np_bar_y060, np_bar_y61180, np_bar_y181365, np_bar_y365up,
+         np_bar_lact1, np_bar_lact2, np_bar_lact3, np_bar_lact4, np_bar_lact5up)
+
+herd_size <- rowSums(inventory_df[, -1], na.rm = TRUE)
+
+inventory_prop_df <- inventory_df
+inventory_prop_df[, -1] <- round(inventory_df[, -1] / herd_size, 3)
+inventory_prop_df$herd_size <- round(herd_size)
+
+inventory_prop_df <- subset(inventory_prop_df, select = -c(herd_size))
+
+inventory_prop_df
+
+if (save_outputs) {
+  write.csv(inventory_prop_df, out_path("table.herd_composition_proportions.csv"), row.names = FALSE)
+}
+
+inventory_long <- inventory_df %>%
+  pivot_longer(cols = -farm, names_to = "group", values_to = "inventory") %>%
+  mutate(
+    farm  = sub("farm", "", farm),
+    group = factor(group,
+                   levels = c("np_bar_y060", "np_bar_y61180", "np_bar_y181365", "np_bar_y365up",
+                              "np_bar_lact1", "np_bar_lact2", "np_bar_lact3", "np_bar_lact4", "np_bar_lact5up"),
+                   labels = c("Youngstock 0-60d", "Youngstock 61-180d", "Youngstock 181-365d", "Youngstock 365d+",
+                              "Lactation 1", "Lactation 2", "Lactation 3", "Lactation 4", "Lactation 5+"))
+  )
+
+herd_composition_plot <- ggplot(inventory_long, aes(x = farm, y = inventory, fill = group)) +
+  geom_col(width = 0.7) +
+  labs(title = "Herd Composition by Farm",
+       x = "Farm", y = "Inventory", fill = "Group") +
+  scale_fill_discrete(labels = label_wrap(10))+
+  theme(plot.title = element_text(size = 12))
+
+herd_composition_plot
+
+chisq.test(select(inventory_df, -farm))
+
+if (save_outputs) {
+  ggsave(out_path("figure.herd_composition.png"), herd_composition_plot,
+         width = 8.9, height = 12, units = "cm", dpi = 300)
+}
+
+rm(inventory_df, inventory_long, herd_composition_plot, herd_size, inventory_prop_df)
+```
+
+## 1.3 | Health event incidence and antibiotic treatment
+### 1.3.1 | Incidence with antibiotic class fill
+```{r}
+event_order <- c(
+  "Mastitis", "Systemic Mastitis", "Cow GI", "DA", "Reproductive",
+  "C-Section", "Cow Resp", "Foot Health", "Infection/Fever", "Dry",
+  "Navel/Joint Ill", "Youngstock GI", "Youngstock Resp", "Pinkeye"
+)
+all_ab_classes <- sort(unique(unlist(lapply(treatments, \(df) df$ab_class))))
+n_classes  <- length(all_ab_classes)
+base_pal   <- brewer.pal(max(3, min(8, n_classes)), "Accent")   # brewer.pal needs at least 3
+ab_palette <- colorRampPalette(base_pal)(n_classes)
+ab_cols    <- setNames(ab_palette, all_ab_classes)
+
+all_groups <- c("y060", "y61180", "y181365", "y365up", "cow")
+
+disease_map <- tibble::tribble(
+  ~event,               ~age_groups,
+  "Cow GI",             "cow",
+  "Systemic Mastitis",  "cow",
+  "Reproductive",       "cow",
+  "C-Section",          "cow",
+  "DA",                 "cow",
+  "Cow Resp",           "cow",
+  "Mastitis",           "cow",
+  "Dry",                "cow",
+  "Navel/Joint Ill",    "y060",
+  "Youngstock GI",      "y060",
+  "Youngstock Resp",    c("y060", "y61180"),
+  "Foot Health",        c("cow", "y181365", "y365up"),
+  "Pinkeye",            c("y61180", "y181365", "y365up"),
+  "Infection/Fever",    all_groups
+)
+
+inv_long <- context %>%
+  pivot_longer(-farm, names_to = "group", names_prefix = "np_bar_", values_to = "inv") %>%
+  mutate(
+    group = ifelse(startsWith(group, "lact"), "cow", group),
+    farm  = sub("farm", "Farm_", farm)          # match "Farm_1" naming used elsewhere
+  ) %>%
+  group_by(farm, group) %>%
+  summarise(inv = sum(inv), .groups = "drop")
+
+# Denominator: summed eligible inventory x 52 (animal-weeks)
+denom_tbl <- disease_map %>%
+  tidyr::unnest_longer(age_groups, values_to = "group") %>%
+  inner_join(inv_long, by = "group", relationship = "many-to-many") %>%
+  group_by(farm, event) %>%
+  summarise(animal_weeks = sum(inv) * 52, .groups = "drop")
+
+# Numerator: cases per farm x disease (zero-filled)
+raw_list <- mget(paste0("raw", 1:5))
+names(raw_list) <- paste0("Farm_", 1:5)
+
+case_counts <- bind_rows(raw_list, .id = "farm") %>%
+  distinct(farm, id, date, event) %>%
+  count(farm, event, name = "cases") %>%
+  right_join(tidyr::expand_grid(farm = names(raw_list), event = disease_map$event),
+             by = c("farm", "event")) %>%
+  mutate(cases = tidyr::replace_na(cases, 0))
+
+# Incidence per 1,000 animal-weeks
+ir_tbl <- case_counts %>%
+  left_join(denom_tbl, by = c("farm", "event")) %>%
+  mutate(ir = cases / animal_weeks * 1000)
+
+# Case list (same definition as the numerator of ir_tbl)
+all_cases <- bind_rows(raw_list, .id = "farm") %>%
+  distinct(farm, id, date, event)
+
+treated_list <- mget(paste0("treated_animals_", 1:5))
+names(treated_list) <- paste0("Farm_", 1:5)
+
+# One row per case x class, restricted to cases that exist in the raw data
+case_class_long <- bind_rows(treated_list, .id = "farm") %>%
+  mutate(ab_class = tidyr::replace_na(as.character(ab_class), "Unknown class")) %>%
+  distinct(farm, id, date, event, ab_class) %>%
+  semi_join(all_cases, by = c("farm", "id", "date", "event"))
+
+# Treated-case counts: per class (non-exclusive) + any antibiotic (each case once)
+tx_counts <- bind_rows(
+  case_class_long %>% count(farm, event, ab_class, name = "cases_treated"),
+  case_class_long %>% distinct(farm, id, date, event) %>%
+    count(farm, event, name = "cases_treated") %>%
+    mutate(ab_class = "Any antibiotic")
+)
+
+# Treatment incidence per 1,000 animal-weeks
+tx_ir_tbl <- tx_counts %>%
+  tidyr::complete(farm = names(raw_list), event = disease_map$event, ab_class,
+                  fill = list(cases_treated = 0)) %>%
+  filter(event %in% disease_map$event) %>%                 # drop events not in the figure
+  left_join(ir_tbl, by = c("farm", "event")) %>%           # was: denom_tbl
+  mutate(
+    tx_ir  = cases_treated / animal_weeks * 1000,
+    ab_pct = ifelse(cases > 0, cases_treated / cases * 100, NA_real_)
+  )
+
+if (save_outputs) {
+  write.csv(tx_ir_tbl, out_path("table.incidence_and_ab_class.csv"), row.names = FALSE)
+}
+
+# One fill category per case (exclusive, so the segments stack to total incidence)
+case_cat <- all_cases %>%
+  filter(event %in% disease_map$event) %>%
+  left_join(
+    case_class_long %>%
+      group_by(farm, id, date, event) %>%
+      summarise(ab_cat = if (n() == 1) ab_class else "Multiple classes", .groups = "drop"),
+    by = c("farm", "id", "date", "event")
+  ) %>%
+  mutate(ab_cat = tidyr::replace_na(ab_cat, "No antibiotics"))
+
+# Segment height = treatment incidence for each category
+plot_tbl <- case_cat %>%
+  count(farm, event, ab_cat, name = "cases") %>%
+  left_join(denom_tbl, by = c("farm", "event")) %>%
+  mutate(
+    seg_ir = cases / animal_weeks * 1000,
+    farm   = factor(sub("Farm_", "", farm), levels = as.character(1:5)),
+    event  = factor(event, levels = event_order)
+  )
+
+# Fill order: untreated on top, then multiple classes, most common class at the bottom
+class_order <- case_cat %>%
+  filter(!ab_cat %in% c("No antibiotics", "Multiple classes")) %>%
+  count(ab_cat, sort = TRUE) %>%
+  pull(ab_cat)
+
+fill_levels <- c("No antibiotics",
+                 if ("Multiple classes" %in% case_cat$ab_cat) "Multiple classes",
+                 rev(class_order))
+# Stop early if any class in this figure has no colour in the shared palette
+missing_cols <- setdiff(class_order, names(ab_cols))
+if (length(missing_cols) > 0) {
+  stop("No colour in ab_cols for: ", paste(missing_cols, collapse = ", "))
+}
+
+fill_cols <- c("No antibiotics"   = "white",
+               "Multiple classes" = "#f08080",
+               ab_cols)
+
+plot_tbl <- plot_tbl %>% mutate(ab_cat = factor(ab_cat, levels = fill_levels))
+
+p_ir <- ggplot(plot_tbl, aes(x = farm, y = seg_ir, fill = ab_cat)) +
+  geom_col(width = 0.75, colour = "black", linewidth = 0.2) +
+  facet_wrap(~ event, ncol = 4, scales = "free_y", drop = FALSE) +
+  scale_x_discrete(drop = FALSE) +                          # all 5 farms in every panel
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +  # bars sit on the axis
+  scale_fill_manual(values = fill_cols, breaks = fill_levels, name = "Antibiotic class") +
+  guides(fill = guide_legend(ncol = 2)) +
+  labs(x = "Farm", y = "Incidence (cases per 1,000 animal-weeks)") +
+  theme_minimal(base_size = 8) +
+  theme(
+    legend.position          = "inside",
+    legend.position.inside   = c(0.98, 0.02),   # bottom-right empty panel slots
+    legend.justification.inside = c(1, 0),
+    legend.key.size          = unit(3, "mm"),
+    legend.title             = element_text(face = "bold"),
+    strip.text               = element_text(face = "bold"),
+    panel.grid.major.x       = element_blank(),
+    panel.grid.minor         = element_blank(),
+    panel.spacing            = unit(2, "mm")
+  )
+
+print(p_ir)
+
+if (save_outputs) {
+  ggsave(out_path("figure.incidence_antibiotic_class.png"), p_ir,
+         width = 19, height = 15, units = "cm", dpi = 300, bg = "white")
+}
+
+rm(case_cat, plot_tbl, class_order, fill_levels, fill_cols, p_ir)
+```
+
+
+### 1.3.2 | Age at event for youngstock
+```{r}
+raw_list %>%
+  bind_rows(.id = "farm") %>%
+filter(lact < 1, !is.na(event), is.finite(dim),
+       !(event %in% c("Mastitis", "DA","Cow Resp","Cow GI","Dry","Reproductive","VFD","C-Section","Systemic Mastitis"))) %>%
+  ggplot(aes(x = dim, colour = farm)) +
+  geom_density() +
+facet_wrap(~ event, scales = "free") +
+  labs(x = "Age at event (days)", y = "Density", colour = "Farm")
+
+  split(.$event) %>%
+  purrr::iwalk(~ print(
+    ggplot(.x, aes(x = dim, colour = farm)) +
+      geom_density() +
+      scale_colour_discrete(limits = names(raw_list) %||% as.character(seq_along(raw_list))) +
+      labs(title = .y, x = "Age at treatment (days)", y = "Density", colour = "Farm")
+  ))
+```
+
+## 1.4 | Regimens by week over time
+```{r}
+regimens_all <- bind_rows(treatments, .id = "farm") %>%
+  mutate(
+    farm = paste("Farm", gsub("[^0-9]", "", farm)),  
+    date = as.Date(date, format = "%m/%d/%Y"),
+    week = floor_date(date, unit = "week", week_start = 1)
+  )
+
+sum(is.na(regimens_all$date))
+
+all_events   <- sort(unique(unlist(lapply(raw_list, function(df) df$event))))
+event_colors <- setNames(pals::glasbey(length(all_events)), all_events)
+
+plot_weekly_regimens <- function(exclude = NULL) {
+
+  weekly_counts <- regimens_all %>%
+    filter(!is.na(week), !event %in% exclude) %>%
+    count(farm, week, event, name = "n_regimens")
+
+  weekly_counts <- weekly_counts %>%
+    group_by(farm) %>%
+    complete(week = seq(min(week), max(week), by = "week"), event,
+             fill = list(n_regimens = 0)) %>%
+    ungroup()
+
+  ggplot(weekly_counts, aes(x = week, y = n_regimens, fill = event)) +
+    geom_area(position = "stack") +
+    facet_wrap(~ farm, nrow = 2, scales = "free") +
+    scale_fill_manual(values = event_colors, labels = label_wrap(20)) +
+    guides(fill = guide_legend(ncol = 2)) +
+    labs(x = "Week", y = "Number of antibiotic regimens", fill = "Indication") +
+    theme_minimal(base_size = 11) +
+    theme(
+      strip.text             = element_text(face = "bold"),
+      axis.text.x            = element_text(angle = 45, hjust = 1),
+      legend.position        = "inside",
+      legend.position.inside = c(1, 0),
+      legend.justification   = c(1, 0),
+      legend.title           = element_text(size = 9, face = "bold"),
+      legend.text            = element_text(size = 8),
+      legend.key.size        = unit(0.4, "cm")
+    )
+}
+
+fig_weekly_regimens            <- plot_weekly_regimens(exclude = "Dry")
+fig_weekly_regimens_supplement <- plot_weekly_regimens()
+
+fig_weekly_regimens
+fig_weekly_regimens_supplement
+
+if (save_outputs) {
+  ggsave(out_path("figure.weekly_regimens.png"), fig_weekly_regimens,
+         width = 23, height = 19, units = "cm", dpi = 300)
+  ggsave(out_path("figure.weekly_regimens_supplement.png"), fig_weekly_regimens_supplement,
+         width = 23, height = 19, units = "cm", dpi = 300)
+}
+
+rm(regimens_all, all_events, plot_weekly_regimens, fig_weekly_regimens_supplement, fig_weekly_regimens)
+```
+
+## 1.5 | Treemaps of AMU
+
+## 1.5.1 | Whole-farm
+```{r}
+prepare_farm_data <- function(df) {
+  df %>%
+    mutate(age_group = ifelse(lact == 0, "Youngstock", "Cow")) %>%
+    count(age_group, event, ab_class, name = "n")
+}
+
+prepare_farm_mass_data <- function(df) {
+  df %>%
+    mutate(age_group = ifelse(lact == 0, "Youngstock", "Cow")) %>%
+    group_by(age_group, event, ab_class) %>%
+    summarise(mass_ab = sum(mass_ab_regimen, na.rm = TRUE), .groups = "drop")
+}
+
+farm_list <- mget(paste0("treated_animals_", 1:5))
+names(farm_list) <- paste0("Farm_", 1:5)
+
+treemap_regimens_all_tbl <- bind_rows(farm_list, .id = "farm") %>%
+  mutate(age_group = ifelse(lact == 0, "Youngstock", "Cow")) %>%
+  count(farm, age_group, event, ab_class, name = "n_regimens") %>%
+  group_by(farm) %>%
+  mutate(
+    pct = n_regimens / sum(n_regimens),
+    pct_label = paste0(round(100 * pct, 0), "%")
+  ) %>%
+  ungroup()
+
+if (save_outputs) {
+  write.csv(treemap_regimens_all_tbl, out_path("table.treemap_regimens_all.csv"), row.names = FALSE)
+}
+
+farm_counts <- lapply(farm_list, prepare_farm_data)
+
+all_ab_classes <- sort(unique(unlist(lapply(farm_counts, \(df) df$ab_class))))
+n_classes  <- length(all_ab_classes)
+base_pal   <- brewer.pal(min(8, n_classes), "Accent")
+ab_palette <- colorRampPalette(base_pal)(n_classes)
+ab_cols    <- setNames(ab_palette, all_ab_classes)
+
+plot_list <- list()
+for (farm_name in names(farm_counts)) {
+  df_counts <- farm_counts[[farm_name]] %>%
+    mutate(
+      ab_class  = factor(ab_class, levels = all_ab_classes),
+      age_group = factor(age_group, levels = c("Youngstock", "Cow")),
+      pct       = n / sum(n),
+      pct_label = paste0(round(100 * pct, 0), "%")
+    )
+
+  p <- ggplot(
+    df_counts,
+    aes(area = n, fill = ab_class, subgroup = age_group, label = event)
+  ) +
+    geom_treemap() +
+    geom_treemap_subgroup_border(
+      aes(colour = age_group),
+      size = 4,
+      show.legend = FALSE
+    ) +
+    scale_colour_manual(values = c("Cow" = "white", "Youngstock" = "black")) +
+    geom_treemap_text(
+      aes(label = paste0(event, "\n", pct_label)),
+      reflow   = TRUE,
+      colour   = "black",
+      min.size = 7,
+      place    = "centre",
+      grow     = FALSE
+    ) +
+    scale_fill_manual(
+      values = ab_cols,
+      breaks = all_ab_classes,
+      drop   = FALSE,
+      name   = "Antibiotic class"
+    ) +
+    guides(colour = "none") +
+    labs(title = paste0(gsub("_", " ", farm_name), " — Regimens")) +
+    theme_minimal(base_size = 10) +
+    theme(
+      legend.position = "none",
+      plot.title      = element_text(size = 10, face = "bold")
+    )
+
+  plot_list[[farm_name]] <- p
+}
+
+treemap_mass_all_tbl <- bind_rows(farm_list, .id = "farm") %>%
+  mutate(age_group = ifelse(lact == 0, "Youngstock", "Cow")) %>%
+  group_by(farm, age_group, event, ab_class) %>%
+  summarise(mass_ab = sum(mass_ab_regimen, na.rm = TRUE), .groups = "drop") %>%
+  group_by(farm) %>%
+  mutate(
+    pct       = mass_ab / sum(mass_ab),
+    pct_label = paste0(round(100 * pct, 0), "%")
+  ) %>%
+  ungroup()
+
+if (save_outputs) {
+  write.csv(treemap_mass_all_tbl, out_path("table.treemaps_mass_all.csv"), row.names = FALSE)
+}
+
+mass_farm_counts <- lapply(farm_list, prepare_farm_mass_data)
+
+mass_plot_list <- list()
+for (farm_name in names(mass_farm_counts)) {
+  df_mass <- mass_farm_counts[[farm_name]] %>%
+    mutate(
+      ab_class  = factor(ab_class, levels = all_ab_classes),
+      age_group = factor(age_group, levels = c("Youngstock", "Cow")),
+      pct       = mass_ab / sum(mass_ab),
+      pct_label = paste0(round(100 * pct, 0), "%")
+    )
+
+  p_mass <- ggplot(
+    df_mass,
+    aes(area = mass_ab, fill = ab_class, subgroup = age_group, label = event)
+  ) +
+    geom_treemap() +
+    geom_treemap_subgroup_border(
+      aes(colour = age_group),
+      size = 4,
+      show.legend = FALSE
+    ) +
+    scale_colour_manual(values = c("Cow" = "white", "Youngstock" = "black")) +
+    geom_treemap_text(
+      aes(label = paste0(event, "\n", pct_label)),
+      reflow   = TRUE,
+      colour   = "black",
+      min.size = 7,
+      place    = "centre",
+      grow     = FALSE
+    ) +
+    scale_fill_manual(
+      values = ab_cols,
+      breaks = all_ab_classes,
+      drop   = FALSE,
+      name   = "Antibiotic class"
+    ) +
+    guides(colour = "none") +
+    labs(title = paste0(gsub("_", " ", farm_name), " — Mass")) +
+    theme_minimal(base_size = 10) +
+    theme(
+      legend.position = "none",
+      plot.title      = element_text(size = 10, face = "bold")
+    )
+
+  mass_plot_list[[farm_name]] <- p_mass
+}
+
+legend_df <- data.frame(
+  ab_class = factor(all_ab_classes, levels = all_ab_classes),
+  x = 1,
+  y = rev(seq_along(all_ab_classes))
+)
+
+p_legend <- ggplot(legend_df, aes(x = x, y = y, fill = ab_class)) +
+  geom_tile(width = 0.8, height = 0.8) +
+  geom_text(
+    aes(label = ab_class),
+    hjust   = 0,
+    nudge_x = 0.6,
+    size    = 3
+  ) +
+  scale_fill_manual(values = ab_cols, guide = "none") +
+  scale_x_continuous(limits = c(0.5, 4), expand = c(0, 0)) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.02))) +
+  coord_cartesian(clip = "off") +
+  theme_void(base_size = 10) +
+  theme(plot.margin = margin(5.5, 5.5, 5.5, 5.5))
+
+design <- "
+ABCDEK
+FGHIJK
+"
+
+combined_all <- wrap_plots(
+  A = plot_list[[1]],      B = plot_list[[2]],      C = plot_list[[3]],
+  D = plot_list[[4]],      E = plot_list[[5]],
+  F = mass_plot_list[[1]], G = mass_plot_list[[2]], H = mass_plot_list[[3]],
+  I = mass_plot_list[[4]], J = mass_plot_list[[5]],
+  K = p_legend,
+  design = design
+) +
+  plot_annotation(
+    title = "Antibiotic use across farms",
+    theme = theme(plot.title = element_text(size = 12, face = "bold"))
+  )
+
+print(combined_all)
+
+if (save_outputs) {
+  ggsave(out_path("figure.treemaps_all.png"),
+         combined_all, width = 23, height = 19, units = "cm", dpi = 300
+  )
+}
+
+rm(prepare_farm_data, prepare_farm_mass_data, combined_all, p_legend, legend_df, mass_farm_counts, mass_plot_list, farm_list, p, p_mass, plot_list)
+```
+
+### 1.5.2 | Cows only
+```{r}
+prepare_farm_data <- function(df) {
+  df %>%
+    count(event, ab_class, name = "n")
+}
+
+prepare_farm_mass_data <- function(df) {
+  df %>%
+    group_by(event, ab_class) %>%
+    summarise(mass_ab = sum(mass_ab_regimen, na.rm = TRUE), .groups = "drop")
+}
+
+farm_list_all <- mget(paste0("treated_animals_", 1:5))
+names(farm_list_all) <- paste0("Farm_", 1:5)
+
+all_ab_classes <- sort(unique(
+  bind_rows(farm_list_all)$ab_class
+))
+n_classes  <- length(all_ab_classes)
+base_pal   <- brewer.pal(min(8, n_classes), "Accent")
+ab_palette <- colorRampPalette(base_pal)(n_classes)
+ab_cols    <- setNames(ab_palette, all_ab_classes)
+
+farm_list <- lapply(farm_list_all, \(df) dplyr::filter(df, lact > 0))
+
+treemap_regimens_cows_tbl <- bind_rows(farm_list, .id = "farm") %>%
+  count(farm, event, ab_class, name = "n_regimens") %>%
+  group_by(farm) %>%
+  mutate(
+    pct       = n_regimens / sum(n_regimens),
+    pct_label = paste0(round(100 * pct, 0), "%")
+  ) %>%
+  ungroup()
+
+if (save_outputs) {
+  write.csv(treemap_regimens_cows_tbl, out_path( "table.treemap_regimens_cows.csv"), row.names = FALSE)
+}
+
+farm_counts <- lapply(farm_list, prepare_farm_data)
+
+plot_list <- list()
+for (farm_name in names(farm_counts)) {
+  df_counts <- farm_counts[[farm_name]] %>%
+    mutate(
+      ab_class  = factor(ab_class, levels = all_ab_classes),
+      pct       = n / sum(n),
+      pct_label = paste0(round(100 * pct, 0), "%")
+    )
+
+  p <- ggplot(
+    df_counts,
+    aes(area = n, fill = ab_class, label = event)
+  ) +
+    geom_treemap() +
+    geom_treemap_text(
+      aes(label = paste0(event, "\n", pct_label)),
+      reflow   = TRUE,
+      colour   = "black",
+      min.size = 7,
+      place    = "centre",
+      grow     = FALSE
+    ) +
+    scale_fill_manual(
+      values = ab_cols,
+      breaks = all_ab_classes,
+      drop   = FALSE,
+      name   = "Antibiotic class"
+    ) +
+    labs(title = paste0(gsub("_", " ", farm_name), " — Regimens")) +
+    theme_minimal(base_size = 10) +
+    theme(
+      legend.position = "none",
+      plot.title      = element_text(size = 10, face = "bold")
+    )
+
+  plot_list[[farm_name]] <- p
+}
+
+treemap_mass_cows_tbl <- bind_rows(farm_list, .id = "farm") %>%
+  group_by(farm, event, ab_class) %>%
+  summarise(mass_ab = sum(mass_ab_regimen, na.rm = TRUE), .groups = "drop") %>%
+  group_by(farm) %>%
+  mutate(
+    pct       = mass_ab / sum(mass_ab),
+    pct_label = paste0(round(100 * pct, 0), "%")
+  ) %>%
+  ungroup()
+
+if (save_outputs) {
+  write.csv(treemap_mass_cows_tbl, out_path("table.treemaps_mass_cows.csv"), row.names = FALSE)
+}
+
+mass_farm_counts <- lapply(farm_list, prepare_farm_mass_data)
+
+mass_plot_list <- list()
+for (farm_name in names(mass_farm_counts)) {
+  df_mass <- mass_farm_counts[[farm_name]] %>%
+    mutate(
+      ab_class  = factor(ab_class, levels = all_ab_classes),
+      pct       = mass_ab / sum(mass_ab),
+      pct_label = paste0(round(100 * pct, 0), "%")
+    )
+
+  p_mass <- ggplot(
+    df_mass,
+    aes(area = mass_ab, fill = ab_class, label = event)
+  ) +
+    geom_treemap() +
+    geom_treemap_text(
+      aes(label = paste0(event, "\n", pct_label)),
+      reflow   = TRUE,
+      colour   = "black",
+      min.size = 7,
+      place    = "centre",
+      grow     = FALSE
+    ) +
+    scale_fill_manual(
+      values = ab_cols,
+      breaks = all_ab_classes,
+      drop   = FALSE,
+      name   = "Antibiotic class"
+    ) +
+    labs(title = paste0(gsub("_", " ", farm_name), " — Mass")) +
+    theme_minimal(base_size = 10) +
+    theme(
+      legend.position = "none",
+      plot.title      = element_text(size = 10, face = "bold")
+    )
+
+  mass_plot_list[[farm_name]] <- p_mass
+}
+
+legend_df <- data.frame(
+  ab_class = factor(all_ab_classes, levels = all_ab_classes),
+  x = 1,
+  y = rev(seq_along(all_ab_classes))
+)
+
+p_legend <- ggplot(legend_df, aes(x = x, y = y, fill = ab_class)) +
+  geom_tile(width = 0.8, height = 0.8) +
+  geom_text(
+    aes(label = ab_class),
+    hjust   = 0,
+    nudge_x = 0.6,
+    size    = 3
+  ) +
+  scale_fill_manual(values = ab_cols, guide = "none") +
+  scale_x_continuous(limits = c(0.5, 4), expand = c(0, 0)) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.02))) +
+  coord_cartesian(clip = "off") +
+  theme_void(base_size = 10) +
+  theme(plot.margin = margin(5.5, 5.5, 5.5, 5.5))
+
+design <- "
+ABCDEK
+FGHIJK
+"
+
+combined_all <- wrap_plots(
+  A = plot_list[[1]],      B = plot_list[[2]],      C = plot_list[[3]],
+  D = plot_list[[4]],      E = plot_list[[5]],
+  F = mass_plot_list[[1]], G = mass_plot_list[[2]], H = mass_plot_list[[3]],
+  I = mass_plot_list[[4]], J = mass_plot_list[[5]],
+  K = p_legend,
+  design = design
+) +
+  plot_annotation(
+    title = "Antibiotic use in cows across farms",
+    theme = theme(plot.title = element_text(size = 12, face = "bold"))
+  )
+
+print(combined_all)
+
+if (save_outputs) {
+  ggsave(out_path("figure.treemaps_cows.png"), combined_all,
+         width = 23, height = 19, units = "cm", dpi = 300)
+}
+
+rm(prepare_farm_data, prepare_farm_mass_data, combined_all, p_legend, legend_df,
+   mass_farm_counts, mass_plot_list, farm_counts, farm_list, farm_list_all,
+   p, p_mass, plot_list, df_counts, df_mass, design)
+```
+
+### 1.5.3 | Youngstock only
+```{r}
+prepare_farm_data <- function(df) {
+  df %>%
+    count(event, ab_class, name = "n")
+}
+
+prepare_farm_mass_data <- function(df) {
+  df %>%
+    group_by(event, ab_class) %>%
+    summarise(mass_ab = sum(mass_ab_regimen, na.rm = TRUE), .groups = "drop")
+}
+
+farm_list_all <- mget(paste0("treated_animals_", 1:5))
+names(farm_list_all) <- paste0("Farm_", 1:5)
+
+all_ab_classes <- sort(unique(
+  bind_rows(farm_list_all)$ab_class
+))
+n_classes  <- length(all_ab_classes)
+base_pal   <- brewer.pal(min(8, n_classes), "Accent")
+ab_palette <- colorRampPalette(base_pal)(n_classes)
+ab_cols    <- setNames(ab_palette, all_ab_classes)
+
+farm_list <- lapply(farm_list_all, \(df) dplyr::filter(df, lact==0))
+
+treemap_regimens_young_tbl <- bind_rows(farm_list, .id = "farm") %>%
+  count(farm, event, ab_class, name = "n_regimens") %>%
+  group_by(farm) %>%
+  mutate(
+    pct       = n_regimens / sum(n_regimens),
+    pct_label = paste0(round(100 * pct, 0), "%")
+  ) %>%
+  ungroup()
+
+if (save_outputs) {
+  write.csv(treemap_regimens_young_tbl, out_path( "table.treemap_regimens_young.csv"), row.names = FALSE)
+}
+
+farm_counts <- lapply(farm_list, prepare_farm_data)
+
+plot_list <- list()
+for (farm_name in names(farm_counts)) {
+  df_counts <- farm_counts[[farm_name]] %>%
+    mutate(
+      ab_class  = factor(ab_class, levels = all_ab_classes),
+      pct       = n / sum(n),
+      pct_label = paste0(round(100 * pct, 0), "%")
+    )
+
+  p <- ggplot(
+    df_counts,
+    aes(area = n, fill = ab_class, label = event)
+  ) +
+    geom_treemap() +
+    geom_treemap_text(
+      aes(label = paste0(event, "\n", pct_label)),
+      reflow   = TRUE,
+      colour   = "black",
+      min.size = 7,
+      place    = "centre",
+      grow     = FALSE
+    ) +
+    scale_fill_manual(
+      values = ab_cols,
+      breaks = all_ab_classes,
+      drop   = FALSE,
+      name   = "Antibiotic class"
+    ) +
+    labs(title = paste0(gsub("_", " ", farm_name), " — Regimens")) +
+    theme_minimal(base_size = 10) +
+    theme(
+      legend.position = "none",
+      plot.title      = element_text(size = 10, face = "bold")
+    )
+
+  plot_list[[farm_name]] <- p
+}
+
+treemap_mass_young_tbl <- bind_rows(farm_list, .id = "farm") %>%
+  group_by(farm, event, ab_class) %>%
+  summarise(mass_ab = sum(mass_ab_regimen, na.rm = TRUE), .groups = "drop") %>%
+  group_by(farm) %>%
+  mutate(
+    pct       = mass_ab / sum(mass_ab),
+    pct_label = paste0(round(100 * pct, 0), "%")
+  ) %>%
+  ungroup()
+
+if (save_outputs) {
+  write.csv(treemap_mass_young_tbl, out_path("table.treemaps_mass_young.csv"), row.names = FALSE)
+}
+
+mass_farm_counts <- lapply(farm_list, prepare_farm_mass_data)
+
+mass_plot_list <- list()
+for (farm_name in names(mass_farm_counts)) {
+  df_mass <- mass_farm_counts[[farm_name]] %>%
+    mutate(
+      ab_class  = factor(ab_class, levels = all_ab_classes),
+      pct       = mass_ab / sum(mass_ab),
+      pct_label = paste0(round(100 * pct, 0), "%")
+    )
+
+  p_mass <- ggplot(
+    df_mass,
+    aes(area = mass_ab, fill = ab_class, label = event)
+  ) +
+    geom_treemap() +
+    geom_treemap_text(
+      aes(label = paste0(event, "\n", pct_label)),
+      reflow   = TRUE,
+      colour   = "black",
+      min.size = 7,
+      place    = "centre",
+      grow     = FALSE
+    ) +
+    scale_fill_manual(
+      values = ab_cols,
+      breaks = all_ab_classes,
+      drop   = FALSE,
+      name   = "Antibiotic class"
+    ) +
+    labs(title = paste0(gsub("_", " ", farm_name), " — Mass")) +
+    theme_minimal(base_size = 10) +
+    theme(
+      legend.position = "none",
+      plot.title      = element_text(size = 10, face = "bold")
+    )
+
+  mass_plot_list[[farm_name]] <- p_mass
+}
+
+legend_df <- data.frame(
+  ab_class = factor(all_ab_classes, levels = all_ab_classes),
+  x = 1,
+  y = rev(seq_along(all_ab_classes))
+)
+
+p_legend <- ggplot(legend_df, aes(x = x, y = y, fill = ab_class)) +
+  geom_tile(width = 0.8, height = 0.8) +
+  geom_text(
+    aes(label = ab_class),
+    hjust   = 0,
+    nudge_x = 0.6,
+    size    = 3
+  ) +
+  scale_fill_manual(values = ab_cols, guide = "none") +
+  scale_x_continuous(limits = c(0.5, 4), expand = c(0, 0)) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.02))) +
+  coord_cartesian(clip = "off") +
+  theme_void(base_size = 10) +
+  theme(plot.margin = margin(5.5, 5.5, 5.5, 5.5))
+
+design <- "
+ABCDEK
+FGHIJK
+"
+
+combined_all <- wrap_plots(
+  A = plot_list[[1]],      B = plot_list[[2]],      C = plot_list[[3]],
+  D = plot_list[[4]],      E = plot_list[[5]],
+  F = mass_plot_list[[1]], G = mass_plot_list[[2]], H = mass_plot_list[[3]],
+  I = mass_plot_list[[4]], J = mass_plot_list[[5]],
+  K = p_legend,
+  design = design
+) +
+  plot_annotation(
+    title = "Antibiotic use in youngstock across farms",
+    theme = theme(plot.title = element_text(size = 12, face = "bold"))
+  )
+
+print(combined_all)
+
+if (save_outputs) {
+  ggsave(out_path("figure.treemaps_young.png"), combined_all,
+         width = 23, height = 19, units = "cm", dpi = 300)
+}
+
+rm(prepare_farm_data, prepare_farm_mass_data, combined_all, p_legend, legend_df,
+   mass_farm_counts, mass_plot_list, farm_counts, farm_list, farm_list_all,
+   p, p_mass, plot_list, df_counts, df_mass, design)
+```
+
+### 1.5.4 | Therapeutic AMU
+```{r}
+prepare_farm_data <- function(df) {
+  df %>%
+    mutate(age_group = ifelse(lact == 0, "Youngstock", "Cow")) %>%
+    count(age_group, event, ab_class, name = "n")
+}
+
+prepare_farm_mass_data <- function(df) {
+  df %>%
+    mutate(age_group = ifelse(lact == 0, "Youngstock", "Cow")) %>%
+    group_by(age_group, event, ab_class) %>%
+    summarise(mass_ab = sum(mass_ab_regimen, na.rm = TRUE), .groups = "drop")
+}
+
+farm_list_all <- mget(paste0("treated_animals_", 1:5))
+names(farm_list_all) <- paste0("Farm_", 1:5)
+
+all_ab_classes <- sort(unique(bind_rows(farm_list_all)$ab_class))
+n_classes  <- length(all_ab_classes)
+base_pal   <- brewer.pal(min(8, n_classes), "Accent")
+ab_palette <- colorRampPalette(base_pal)(n_classes)
+ab_cols    <- setNames(ab_palette, all_ab_classes)
+
+farm_list <- lapply(
+  farm_list_all,
+  \(df) dplyr::filter(df, !event %in% c("Dry", "VFD"))
+)
+
+treemap_regimens_therapeutic_tbl <- bind_rows(farm_list, .id = "farm") %>%
+  mutate(age_group = ifelse(lact == 0, "Youngstock", "Cow")) %>%
+  count(farm, age_group, event, ab_class, name = "n_regimens") %>%
+  group_by(farm) %>%
+  mutate(
+    pct       = n_regimens / sum(n_regimens),
+    pct_label = paste0(round(100 * pct, 0), "%")
+  ) %>%
+  ungroup()
+
+if (save_outputs) {
+  write.csv(treemap_regimens_therapeutic_tbl,
+            out_path("table.treemap_regimens_therapeutic.csv"),
+            row.names = FALSE)
+}
+
+farm_counts <- lapply(farm_list, prepare_farm_data)
+
+plot_list <- list()
+for (farm_name in names(farm_counts)) {
+  df_counts <- farm_counts[[farm_name]] %>%
+    mutate(
+      ab_class  = factor(ab_class, levels = all_ab_classes),
+      age_group = factor(age_group, levels = c("Youngstock", "Cow")),
+      pct       = n / sum(n),
+      pct_label = paste0(round(100 * pct, 0), "%")
+    )
+
+  p <- ggplot(
+    df_counts,
+    aes(area = n, fill = ab_class, subgroup = age_group, label = event)
+  ) +
+    geom_treemap() +
+    geom_treemap_subgroup_border(
+      aes(colour = age_group),
+      size = 4,
+      show.legend = FALSE
+    ) +
+    scale_colour_manual(values = c("Cow" = "white", "Youngstock" = "black")) +
+    geom_treemap_text(
+      aes(label = paste0(event, "\n", pct_label)),
+      reflow   = TRUE,
+      colour   = "black",
+      min.size = 7,
+      place    = "centre",
+      grow     = FALSE
+    ) +
+    scale_fill_manual(
+      values = ab_cols,
+      breaks = all_ab_classes,
+      drop   = FALSE,
+      name   = "Antibiotic class"
+    ) +
+    guides(colour = "none") +
+    labs(title = paste0(gsub("_", " ", farm_name), " — Regimens")) +
+    theme_minimal(base_size = 10) +
+    theme(
+      legend.position = "none",
+      plot.title      = element_text(size = 10, face = "bold")
+    )
+
+  plot_list[[farm_name]] <- p
+}
+
+treemap_mass_therapeutic_tbl <- bind_rows(farm_list, .id = "farm") %>%
+  mutate(age_group = ifelse(lact == 0, "Youngstock", "Cow")) %>%
+  group_by(farm, age_group, event, ab_class) %>%
+  summarise(mass_ab = sum(mass_ab_regimen, na.rm = TRUE), .groups = "drop") %>%
+  group_by(farm) %>%
+  mutate(
+    pct       = mass_ab / sum(mass_ab),
+    pct_label = paste0(round(100 * pct, 0), "%")
+  ) %>%
+  ungroup()
+
+if (save_outputs) {
+  write.csv(treemap_mass_therapeutic_tbl,
+            out_path("table.treemaps_mass_therapeutic.csv"),
+            row.names = FALSE)
+}
+
+mass_farm_counts <- lapply(farm_list, prepare_farm_mass_data)
+
+mass_plot_list <- list()
+for (farm_name in names(mass_farm_counts)) {
+  df_mass <- mass_farm_counts[[farm_name]] %>%
+    mutate(
+      ab_class  = factor(ab_class, levels = all_ab_classes),
+      age_group = factor(age_group, levels = c("Youngstock", "Cow")),
+      pct       = mass_ab / sum(mass_ab),
+      pct_label = paste0(round(100 * pct, 0), "%")
+    )
+
+  p_mass <- ggplot(
+    df_mass,
+    aes(area = mass_ab, fill = ab_class, subgroup = age_group, label = event)
+  ) +
+    geom_treemap() +
+    geom_treemap_subgroup_border(
+      aes(colour = age_group),
+      size = 4,
+      show.legend = FALSE
+    ) +
+    scale_colour_manual(values = c("Cow" = "white", "Youngstock" = "black")) +
+    geom_treemap_text(
+      aes(label = paste0(event, "\n", pct_label)),
+      reflow   = TRUE,
+      colour   = "black",
+      min.size = 7,
+      place    = "centre",
+      grow     = FALSE
+    ) +
+    scale_fill_manual(
+      values = ab_cols,
+      breaks = all_ab_classes,
+      drop   = FALSE,
+      name   = "Antibiotic class"
+    ) +
+    guides(colour = "none") +
+    labs(title = paste0(gsub("_", " ", farm_name), " — Mass")) +
+    theme_minimal(base_size = 10) +
+    theme(
+      legend.position = "none",
+      plot.title      = element_text(size = 10, face = "bold")
+    )
+
+  mass_plot_list[[farm_name]] <- p_mass
+}
+
+legend_df <- data.frame(
+  ab_class = factor(all_ab_classes, levels = all_ab_classes),
+  x = 1,
+  y = rev(seq_along(all_ab_classes))
+)
+
+p_legend <- ggplot(legend_df, aes(x = x, y = y, fill = ab_class)) +
+  geom_tile(width = 0.8, height = 0.8) +
+  geom_text(
+    aes(label = ab_class),
+    hjust   = 0,
+    nudge_x = 0.6,
+    size    = 3
+  ) +
+  scale_fill_manual(values = ab_cols, guide = "none") +
+  scale_x_continuous(limits = c(0.5, 4), expand = c(0, 0)) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.02))) +
+  coord_cartesian(clip = "off") +
+  theme_void(base_size = 10) +
+  theme(plot.margin = margin(5.5, 5.5, 5.5, 5.5))
+
+design <- "
+ABCDEK
+FGHIJK
+"
+
+combined_all <- wrap_plots(
+  A = plot_list[[1]],      B = plot_list[[2]],      C = plot_list[[3]],
+  D = plot_list[[4]],      E = plot_list[[5]],
+  F = mass_plot_list[[1]], G = mass_plot_list[[2]], H = mass_plot_list[[3]],
+  I = mass_plot_list[[4]], J = mass_plot_list[[5]],
+  K = p_legend,
+  design = design
+) +
+  plot_annotation(
+    title = "Therapeutic antibiotic use across farms",
+    theme = theme(plot.title = element_text(size = 12, face = "bold"))
+  )
+
+print(combined_all)
+
+if (save_outputs) {
+  ggsave(out_path("figure.treemaps_therapeutic.png"),
+         combined_all,
+         width = 23, height = 19, units = "cm", dpi = 300)
+}
+
+rm(prepare_farm_data, prepare_farm_mass_data, combined_all, p_legend, legend_df,
+   mass_farm_counts, mass_plot_list, farm_counts, farm_list, farm_list_all,
+   p, p_mass, plot_list, df_counts, df_mass, design)
+```
+
+## 2 | Indicators
+```{r}
+# Whole-Farm
+treated_all <- list(treated_animals_1, treated_animals_2, treated_animals_3, treated_animals_4, treated_animals_5)
+np_bar_all  <- list(farm1_np_bar, farm2_np_bar, farm3_np_bar, farm4_np_bar, farm5_np_bar)
+wfp_all <- list(farm1_wfp, farm2_wfp, farm3_wfp, farm4_wfp, farm5_wfp)
+names(treated_all) <- paste0("Farm", 1:5)
+
+## Count-based indicators
+count_based_all <- do.call(rbind, Map(calc_count_indicators, treated_all, np_bar_all))
+count_based_all <- as.data.frame(count_based_all)
+
+## Mass-based indicators
+mass_based_all <- do.call(rbind, Map(calc_mass_indicators, treated_all, wfp_all, np_bar_all))
+mass_based_all <- as.data.frame(mass_based_all)
+
+# Cows only
+treated_cows <- list(treated_cows_1, treated_cows_2, treated_cows_3, treated_cows_4, treated_cows_5)
+np_bar_cows <- list(farm1_np_bar_cow, farm2_np_bar_cow, farm3_np_bar_cow, farm4_np_bar_cow, farm5_np_bar_cow)
+wfp_cows <- list(farm1_wfp_cow, farm2_wfp_cow, farm3_wfp_cow, farm4_wfp_cow, farm5_wfp_cow)
+names(treated_cows) <- paste0("Farm", 1:5)
+
+## Count-based indicators
+count_based_cows <- do.call(rbind, Map(calc_count_indicators, treated_cows, np_bar_cows))
+count_based_cows <- as.data.frame(count_based_cows)
+
+## Mass-based indicators
+mass_based_cows <- do.call(rbind, Map(calc_mass_indicators, treated_cows, wfp_cows, np_bar_cows))
+mass_based_cows <- as.data.frame(mass_based_cows)
+
+# Youngstock only
+treated_youngstock <- list(treated_youngstock_1, treated_youngstock_2, treated_youngstock_3, treated_youngstock_4, treated_youngstock_5)
+np_bar_youngstock  <- list(farm1_np_bar_youngstock, farm2_np_bar_youngstock, farm3_np_bar_youngstock, farm4_np_bar_youngstock, farm5_np_bar_youngstock)
+wfp_youngstock <- list(farm1_wfp_youngstock, farm2_wfp_youngstock, farm3_wfp_youngstock, farm4_wfp_youngstock, farm5_wfp_youngstock)
+names(treated_youngstock) <- paste0("Farm", 1:5)
+
+## Count-based indicators
+count_based_youngstock <- do.call(rbind, Map(calc_count_indicators, treated_youngstock, np_bar_youngstock))
+count_based_youngstock <- as.data.frame(count_based_youngstock)
+
+## Mass-based indicators
+mass_based_youngstock <- do.call(rbind, Map(calc_mass_indicators, treated_youngstock, wfp_youngstock, np_bar_youngstock))
+mass_based_youngstock <- as.data.frame(mass_based_youngstock)
+
+# Therapeutic only (excluding DRY and VFD)
+therapeutic_all <- lapply(treated_all, \(df) subset(df, !(event %in% c("Dry", "VFD"))))
+
+## Count-based indicators
+count_based_therapeutic <- do.call(rbind, Map(calc_count_indicators, therapeutic_all, np_bar_all))
+count_based_therapeutic <- as.data.frame(count_based_therapeutic)
+
+## Mass-based indicators
+mass_based_therapeutic <- do.call(rbind, Map(calc_mass_indicators, therapeutic_all, wfp_all, np_bar_all))
+mass_based_therapeutic <- as.data.frame(mass_based_therapeutic)
+
+indicators_all <- cbind(count_based_all, mass_based_all)
+indicators_all$subset         <- "all"
+indicators_cows <- cbind(count_based_cows, mass_based_cows)
+indicators_cows$subset        <- "cows"
+indicators_youngstock <- cbind(count_based_youngstock, mass_based_youngstock)
+indicators_youngstock$subset  <- "youngstock"
+indicators_therapeutic <- cbind(count_based_therapeutic, mass_based_therapeutic)
+indicators_therapeutic$subset <- "therapeutic"
+
+subsets <- list(all         = indicators_all,
+                cows        = indicators_cows,
+                youngstock  = indicators_youngstock,
+                therapeutic = indicators_therapeutic)
+
+indicator_results <- do.call(rbind, Map(function(df, name) {
+  df$Farm   <- rownames(df)
+  df$subset <- name
+  df
+}, subsets, names(subsets)))
+
+rownames(indicator_results) <- NULL
+
+indicator_results[] <- lapply(indicator_results, function(col) {
+  if (is.list(col)) unlist(col) else col
+})
+
+write.csv(indicator_results, out_path("table.indicator_results.csv"), row.names = FALSE)
+
+rm(indicators_all, indicators_cows, indicators_youngstock, indicators_therapeutic)
+```
+
+# 3 | Indicators across farm and timeframe
+
+## 3.1 | GLS model
+```{r}
+farms <- 1:5
+
+treated_list <- mget(paste0("treated_animals_", farms))
+inv_list     <- mget(paste0("weekly_inventory_", farms))
+
+names(treated_list) <- paste0("farm", farms)
+names(inv_list)     <- paste0("farm", farms)
+
+groups <- c(
+  "lact1", "lact2", "lact3", "lact4", "lact5up",
+  "y060", "y61180", "y181365", "y365up"
+)
+
+inv_cols <- paste0("np_bar_", groups)
+treated_list <- lapply(treated_list, function(df) {
+  df$date <- as.Date(df$date, format = "%m/%d/%Y")
+  df
+})
+
+inv_list <- lapply(inv_list, function(df) {
+  df$date <- as.Date(df$date, format = "%m/%d/%Y")
+  df
+})
+
+as_named_numeric <- function(x) {
+
+  if (is.numeric(x) && !is.null(names(x))) {
+    return(x)
+  }
+
+  if (is.list(x) && !is.null(names(x))) {
+    out <- unlist(x, use.names = TRUE)
+    storage.mode(out) <- "numeric"
+    return(out)
+  }
+
+  if (is.data.frame(x) && nrow(x) == 1) {
+    out <- as.numeric(x[1, ])
+    names(out) <- names(x)
+    return(out)
+  }
+
+  stop("Indicator function returned an unsupported object type.")
+}
+
+get_fullweek_window <- function(date_vec, week_start = 1) {
+
+  date_vec <- date_vec[!is.na(date_vec)]
+
+  dmin <- min(date_vec)
+  dmax <- max(date_vec)
+
+  first_week <- floor_date(dmin, unit = "week", week_start = week_start)
+  last_week  <- floor_date(dmax, unit = "week", week_start = week_start)
+
+  last_full_week <- if (last_week + 6 <= dmax) last_week else (last_week - weeks(1))
+
+  list(
+    first_week = first_week,
+    last_full_week = last_full_week
+  )
+}
+
+build_inventory_weekly <- function(df, inv_cols) {
+
+  df$week_start <- floor_date(df$date, unit = "week", week_start = 1)
+
+  agg <- aggregate(
+    df[, inv_cols],
+    by = list(week_start = df$week_start),
+    FUN = mean,
+    na.rm = TRUE
+  )
+
+  agg
+}
+
+fill_inventory_from_farm_means <- function(df, farm_name, groups) {
+
+  for (g in groups) {
+    col_name <- paste0("np_bar_", g)
+    env_name <- paste0(farm_name, "_", col_name)
+
+    fill_value <- get(env_name, envir = .GlobalEnv)
+
+    missing_idx <- is.na(df[[col_name]])
+    df[[col_name]][missing_idx] <- fill_value
+  }
+
+  df
+}
+
+calc_wfp <- function(df) {
+
+  (
+    (df$np_bar_lact1    / df$np_bar_total) * 613.64 +
+    (df$np_bar_lact2    / df$np_bar_total) * 636.36 +
+    (df$np_bar_lact3    / df$np_bar_total) * 681.82 +
+    (df$np_bar_lact4    / df$np_bar_total) * 704.55 +
+    (df$np_bar_lact5up  / df$np_bar_total) * 727.27 +
+    (df$np_bar_y060     / df$np_bar_total) *  79.55 +
+    (df$np_bar_y61180   / df$np_bar_total) * 193.18 +
+    (df$np_bar_y181365  / df$np_bar_total) * 352.27 +
+    (df$np_bar_y365up   / df$np_bar_total) * 590.91
+  )
+}
+
+farm_week_list <- vector("list", length(treated_list))
+names(farm_week_list) <- names(treated_list)
+
+for (farm in names(treated_list)) {
+
+  cat("Building weekly panel for", farm, "...\n")
+
+  ta  <- treated_list[[farm]]
+  inv <- inv_list[[farm]]
+
+  w <- get_fullweek_window(ta$date, week_start = 1)
+
+  week_grid <- data.frame(
+    week_start = seq(w$first_week, w$last_full_week, by = "week")
+  )
+
+  week_grid$week_end <- week_grid$week_start + 6
+  week_grid$farm <- farm
+
+  inv_weekly <- build_inventory_weekly(inv, inv_cols)
+  inv_weekly$farm <- farm
+
+  farm_week <- merge(
+    week_grid,
+    inv_weekly,
+    by = c("farm", "week_start"),
+    all.x = TRUE
+  )
+
+  farm_week$week_end <- farm_week$week_start + 6
+
+  farm_week <- fill_inventory_from_farm_means(
+    df = farm_week,
+    farm_name = farm,
+    groups = groups
+  )
+
+  farm_week$np_bar_total <- rowSums(farm_week[, inv_cols], na.rm = TRUE)
+
+  for (g in groups) {
+    farm_week[[paste0("pct_", g)]] <-
+      farm_week[[paste0("np_bar_", g)]] / farm_week$np_bar_total
+  }
+
+
+  farm_week$wfp <- calc_wfp(farm_week)
+
+  farm_week$month <- month(farm_week$week_start)
+
+  farm_week$quarter <- ifelse(
+    farm_week$month %in% c(12, 1, 2), "Q1",
+    ifelse(
+      farm_week$month %in% c(3, 4, 5), "Q2",
+      ifelse(
+        farm_week$month %in% c(6, 7, 8), "Q3",
+        "Q4"
+      )
+    )
+  )
+
+  farm_week$quarter <- factor(
+    farm_week$quarter,
+    levels = c("Q1", "Q2", "Q3", "Q4")
+  )
+
+  farm_week$year <- year(farm_week$week_start)
+  farm_week$week_num <- isoweek(farm_week$week_start)
+
+  count_list <- vector("list", nrow(farm_week))
+  mass_list  <- vector("list", nrow(farm_week))
+
+  for (i in seq_len(nrow(farm_week))) {
+
+    ws <- farm_week$week_start[i]
+    we <- farm_week$week_end[i]
+
+    ta_week <- ta[ta$date >= ws & ta$date <= we, ]
+
+    count_out <- calc_count_indicators(
+      treated_animals = ta_week,
+      np_bar = farm_week$np_bar_total[i]
+    )
+
+    count_list[[i]] <- as_named_numeric(count_out)
+
+    mass_out <- calc_mass_indicators(
+      treated_animals = ta_week,
+      wfp = farm_week$wfp[i],
+      np_bar = farm_week$np_bar_total[i]
+    )
+
+    mass_list[[i]] <- as_named_numeric(mass_out)
+  }
+
+  count_df <- as.data.frame(do.call(rbind, count_list), check.names = FALSE)
+  mass_df  <- as.data.frame(do.call(rbind, mass_list),  check.names = FALSE)
+
+  names(count_df) <- paste0("count_", names(count_df))
+  names(mass_df)  <- paste0("mass_", names(mass_df))
+
+  farm_week <- cbind(farm_week, count_df, mass_df)
+
+  farm_week_list[[farm]] <- farm_week
+}
+
+farm_week <- do.call(rbind, farm_week_list)
+
+farm_week$week <- ave(seq_len(nrow(farm_week)), farm_week$farm, FUN = seq_along)
+
+farm_week$farm <- factor(farm_week$farm, levels = paste0("farm", farms))
+
+DCD_CEF <- 4.0 # ESVAC DCD ceftiofur injectable
+
+WP_COW <- 635.03
+
+farm_week$ndcd_cef <- NA_real_
+farm_week$week_start <- as.Date(farm_week$week_start, format = "%Y-%m-%d")
+farm_week$week_end   <- as.Date(farm_week$week_end,   format = "%Y-%m-%d")
+
+for (i in seq_len(nrow(farm_week))) {
+  
+  this_farm  <- farm_week$farm[i]
+  this_start <- farm_week$week_start[i]
+  this_end   <- farm_week$week_end[i]
+  
+  np_cows <- sum(
+    farm_week$np_bar_lact1[i],
+    farm_week$np_bar_lact2[i],
+    farm_week$np_bar_lact3[i],
+    farm_week$np_bar_lact4[i],
+    farm_week$np_bar_lact5up[i],
+    na.rm = TRUE
+  )
+  
+  farm_name <- as.character(this_farm)
+ta <- treated_list[[farm_name]]
+  
+  ta$date <- as.Date(ta$date, format = "%m/%d/%Y")
+
+  week_sub <- ta[
+    ta$lact > 0 &
+    ta$route != "Intramammary" &
+    ta$date >= this_start &
+    ta$date <= this_end,
+  ]
+  
+  cef_mass <- sum(
+    week_sub$mass_ab_regimen[tolower(week_sub$active_ab) == "ceftiofur"],
+    na.rm = TRUE
+  )
+  
+  # calculate nDCD
+  farm_week$ndcd_cef[i] <- (cef_mass / (DCD_CEF * WP_COW)) / np_cows
+}
+
+rownames(farm_week) <- NULL
+
+farm_week$farm <- factor(farm_week$farm, levels = paste0("farm", farms))
+
+farm_week_std <- farm_week %>%
+  mutate(across(c(count_nREG, count_nRTFD, count_nDOT,
+                  mass_mg_TAB, mass_mg_100_at_risk, ndcd_cef),
+                ~ scale(.)[,1],  # Z-score: mean=0, sd=1
+                .names = "{.col}_std"))
+
+farm_week_long_std <- farm_week_std %>%
+  pivot_longer(
+    cols = c(count_nREG_std, count_nRTFD_std, count_nDOT_std,
+             mass_mg_TAB_std, mass_mg_100_at_risk_std, ndcd_cef_std),
+    names_to = "metric",
+    values_to = "value"
+  ) %>%
+  mutate(
+    metric = factor(metric),
+    farm_metric = interaction(farm, metric, drop = TRUE),
+    week_numeric = as.numeric(week)
+  ) %>%
+  arrange(farm, metric, week)
+
+mv_gls_1 <- gls(
+  value ~ metric*farm*quarter,
+  data = farm_week_long_std,
+  correlation = corAR1(form = ~ week_numeric | farm_metric),
+  weights = varIdent(form = ~ 1 | metric),
+  method = "REML"
+)
+
+mv_gls_2 <- gls(
+  value ~ metric*farm + farm*quarter,
+  data = farm_week_long_std,
+  correlation = corAR1(form = ~ week_numeric | farm_metric),
+  weights = varIdent(form = ~ 1 | metric),
+  method = "REML"
+)
+
+summary(mv_gls_2)
+
+summary(mv_gls_2)$tTable
+
+Anova(mv_gls_2, type = "III")
+emm_farm <- emmeans(mv_gls_2, ~ farm | metric)
+pairs_farm <- pairs(emm_farm, adjust = "tukey")
+
+pairs_farm_df <- as.data.frame(pairs_farm)
+write.csv(pairs_farm_df, "pairwise_farm_by_metric.csv", row.names = FALSE)
+
+emm_quarter <- emmeans(mv_gls_2, ~ quarter | metric)
+pairs_quarter <- pairs(emm_quarter, adjust = "tukey")
+
+pairs_quarter_df <- as.data.frame(pairs_quarter)
+write.csv(pairs_quarter_df, "pairwise_quarter_by_metric.csv", row.names = FALSE)
+
+emm_farm_quarter <- emmeans(mv_gls_2, ~ farm * quarter | metric)
+pairs_farm_quarter <- pairs(emm_farm_quarter, adjust = "tukey")
+
+pairs_farm_quarter_df <- as.data.frame(pairs_farm_quarter)
+write.csv(pairs_farm_quarter_df, "pairwise_farm_quarter_by_metric.csv", row.names = FALSE)
+
+pairwise_results <- list(
+  "Farm_by_Metric" = as.data.frame(pairs_farm),
+  "quarter_by_Metric" = as.data.frame(pairs_quarter),
+  "Farm_quarter_by_Metric" = as.data.frame(pairs_farm_quarter)
+)
+
+write_xlsx(pairwise_results, out_path( "table.pairwise_comparisons_all.xlsx"))
+
+rm(list = intersect(
+  c(
+    "farms", "treated_list", "inv_list", "groups", "inv_cols",
+    "as_named_numeric", "get_fullweek_window", "build_inventory_weekly", 
+    "pairs_farm","pairs_farm_df","pairs_farm_quarter","pairs_farm_quarter_df","Pairs_quarter","pairs_quarter_df","emm_farm","emm_farm_quarter","emm_quarter","farm_week_long_std","farm_week_std",
+    "fill_inventory_from_farm_means", "calc_wfp",
+    "farm_week_list", "farm", "ta", "inv", "w", "week_grid",
+    "inv_weekly", "g", "count_list", "mass_list", "i", "ws", "we",
+    "ta_week", "count_out", "mass_out", "count_df", "mass_df",
+    "DCD_CEF", "WP_COW", "this_farm", "this_start", "this_end",
+    "np_cows", "farm_name", "week_sub", "cef_mass"
+  ),
+  ls()
+))
+```
+
+## 3.2 | Box-and-whisker plots
+```{r}
+# nREG
+nreg_plot <- ggplot(farm_week, aes(x = farm, y = count_nREG, fill = quarter)) +
+  geom_boxplot(linewidth = 0.2, position = position_dodge(width = 0.8), outlier.shape = NA) +
+  geom_jitter(
+    aes(color = quarter),
+    position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+    alpha = 0.6, size = 0.8
+  ) +
+  labs(x = "Farm", y = "nREG", fill = "Quarter", color = "Quarter") +
+  scale_x_discrete(labels = ~ gsub("farm", "", .x))+
+  theme_minimal(base_size = 12)
+
+if (save_outputs) {
+  ggsave(out_path("figure.nreg_plot.png"), nreg_plot, width = 8.9, height = 6.7, unit = "cm", dpi = 300)
+}
+
+# nRTFD
+nrtfd_plot <- ggplot(farm_week, aes(x = farm, y = count_nRTFD, fill = quarter)) +
+  geom_boxplot(linewidth = 0.2, position = position_dodge(width = 0.8), outlier.shape = NA) +
+  geom_jitter(
+    aes(color = quarter),
+    position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+    alpha = 0.6, size = 0.8
+  ) +
+  labs(x = "Farm", y = "nRTFD", fill = "Quarter", color = "Quarter") +
+  scale_x_discrete(labels = ~ gsub("farm", "", .x))+
+  theme_minimal(base_size = 12)
+
+if (save_outputs) {
+  ggsave(out_path("figure.nrtfd_plot.png"), nrtfd_plot, width = 8.9, height = 6.7, unit = "cm", dpi = 300)
+}
+
+# nDOT
+ndot_plot <- ggplot(farm_week, aes(x = farm, y = count_nDOT, fill = quarter)) +
+  geom_boxplot(linewidth = 0.2, position = position_dodge(width = 0.8), outlier.shape = NA) +
+  geom_jitter(
+    aes(color = quarter),
+    position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+    alpha = 0.6, size = 0.8
+  ) +
+  labs(x = "Farm", y = "nDOT", fill = "Quarter", color = "Quarter") +
+  scale_x_discrete(labels = ~ gsub("farm", "", .x))+
+  theme_minimal(base_size = 12)
+
+if (save_outputs) {
+  ggsave(out_path("figure.ndot_plot.png"), ndot_plot, width = 8.9, height = 6.7, unit = "cm", dpi = 300)
+}
+
+# mgTAB
+mgtab_plot <- ggplot(farm_week, aes(x = farm, y = mass_mg_TAB, fill = quarter)) +
+  geom_boxplot(linewidth = 0.2, position = position_dodge(width = 0.8), outlier.shape = NA) +
+  geom_jitter(
+    aes(color = quarter),
+    position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+    alpha = 0.6, size = 0.8
+  ) +
+  labs(x = "Farm", y = "mgTAB", fill = "Quarter", color = "Quarter") +
+  scale_x_discrete(labels = ~ gsub("farm", "", .x))+
+  theme_minimal(base_size = 12)
+
+if (save_outputs) {
+  ggsave(out_path("figure.mgtab_plot.png"), mgtab_plot, width = 8.9, height = 6.7, unit = "cm", dpi = 300)
+}
+
+# mg/100-at-risk
+mg100_plot <- ggplot(farm_week, aes(x = farm, y = mass_mg_100_at_risk, fill = quarter)) +
+  geom_boxplot(linewidth = 0.2, position = position_dodge(width = 0.8), outlier.shape = NA) +
+  geom_jitter(
+    aes(color = quarter),
+    position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+    alpha = 0.6, size = 0.8
+  ) +
+  labs(x = "Farm", y = "mg/100-at-risk", fill = "Quarter", color = "Quarter") +
+  scale_x_discrete(labels = ~ gsub("farm", "", .x))+
+  theme_minimal(base_size = 12)
+
+if (save_outputs) {
+  ggsave(out_path("figure.mg100_plot.png"), mg100_plot, width = 8.9, height = 6.7, unit = "cm", dpi = 300)
+}
+
+ndcdv_cef_plot <- ggplot(farm_week, aes(x = farm, y = ndcd_cef, fill = quarter)) +
+  geom_boxplot(linewidth = 0.2, position = position_dodge(width = 0.8), outlier.shape = NA) +
+  geom_jitter(
+    aes(color = quarter),
+    position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+    alpha = 0.6, size = 0.8
+  ) +
+  labs(x = "Farm", y = "nDCDv-Ceftiofur", fill = "Quarter", color = "Quarter") +
+  scale_x_discrete(labels = ~ gsub("farm", "", .x))+
+  theme_minimal(base_size = 12)
+
+if (save_outputs) {
+  ggsave(out_path("figure.ndcdv_cef_plot.png"), ndcdv_cef_plot, width = 8.9, height = 6.7, unit = "cm", dpi = 300)
+}
+```
+
+# 4 | BONUS - Therapeutic vs pro-/metaphylactic use
+```{r}
+therapeutic_v_not_reg <- data.frame(
+  Farm          = names(treated_all),
+  total         = sapply(treated_all,     nrow),
+  therapeutic   = sapply(therapeutic_all, nrow)
+)
+therapeutic_v_not_reg$non_therapeutic <- therapeutic_v_not_reg$total - therapeutic_v_not_reg$therapeutic
+
+therapeutic_v_not_reg$prop_therapeutic     <- therapeutic_v_not_reg$therapeutic     / therapeutic_v_not_reg$total
+therapeutic_v_not_reg$prop_non_therapeutic <- therapeutic_v_not_reg$non_therapeutic / therapeutic_v_not_reg$total
+
+therapeutic_v_not_reg
+
+plot_df <- data.frame(
+  Farm       = rep(therapeutic_v_not_reg$Farm, 2),
+  category   = rep(c("Therapeutic", "Pro-/Metaphylactic"), each = nrow(therapeutic_v_not_reg)),
+  proportion = c(therapeutic_v_not_reg$prop_therapeutic, therapeutic_v_not_reg$prop_non_therapeutic)
+)
+
+plot_df$category <- factor(plot_df$category,
+                           levels = c("Pro-/Metaphylactic", "Therapeutic"))
+
+therapeutic_barplot <- ggplot(plot_df, aes(x = Farm, y = proportion, fill = category)) +
+  geom_col(width = 0.7, colour = "white", linewidth = 0.3) +
+    geom_text(aes(label = scales::percent(proportion, accuracy = 1)),
+            position = position_stack(vjust = 0.5),
+            colour   = "white",
+            fontface = "bold",
+            size     = 3.5) +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
+                     expand = expansion(mult = c(0, 0.02))) +
+  scale_fill_manual(values = c("Therapeutic"     = "#2C7FB8",
+                               "Pro-/Metaphylactic" = "#E07A5F"),
+                    breaks = c("Therapeutic", "Pro-/Metaphylactic")) +
+  labs(x     = NULL,
+       y     = "Proportion of regimens",
+       fill  = NULL,
+       title = "Therapeutic vs Pro-/Metaphylactic AMU") +
+  theme_minimal(base_size = 10) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor   = element_blank(),
+    axis.ticks.x       = element_line(colour = "grey70"),
+    legend.position    = "top",
+    plot.title         = element_text(size = 12, hjust = 0)
+  )
+
+if (save_outputs) {
+  ggsave(out_path("figure.therapeutic_barplot.png"), therapeutic_barplot,
+         width = 8.9, height = 8.9, units = "cm", dpi = 300)
+}
+
+therapeutic_v_not_mass <- data.frame(
+  Farm        = names(treated_all),
+  total       = sapply(treated_all,     function(df) sum(df$mass_ab_regimen, na.rm = TRUE)),
+  therapeutic = sapply(therapeutic_all, function(df) sum(df$mass_ab_regimen, na.rm = TRUE))
+)
+therapeutic_v_not_mass$non_therapeutic <- therapeutic_v_not_mass$total - therapeutic_v_not_mass$therapeutic
+
+therapeutic_v_not_mass$prop_therapeutic     <- therapeutic_v_not_mass$therapeutic     / therapeutic_v_not_mass$total
+therapeutic_v_not_mass$prop_non_therapeutic <- therapeutic_v_not_mass$non_therapeutic / therapeutic_v_not_mass$total
+
+plot_df_mass <- data.frame(
+  Farm       = rep(therapeutic_v_not_mass$Farm, 2),
+  category   = rep(c("Therapeutic", "Pro-/Metaphylactic"), each = nrow(therapeutic_v_not_mass)),
+  proportion = c(therapeutic_v_not_mass$prop_therapeutic, therapeutic_v_not_mass$prop_non_therapeutic)
+)
+plot_df_mass$category <- factor(plot_df_mass$category,
+                                levels = c("Pro-/Metaphylactic", "Therapeutic"))
+
+therapeutic_mass_barplot <- ggplot(plot_df_mass, aes(x = Farm, y = proportion, fill = category)) +
+  geom_col(width = 0.7, colour = "white", linewidth = 0.3) +
+  geom_text(aes(label = scales::percent(proportion, accuracy = 1)),
+            position = position_stack(vjust = 0.5),
+            colour = "white", fontface = "bold", size = 3.5) +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1),
+                     expand = expansion(mult = c(0, 0.02))) +
+  scale_fill_manual(values = c("Therapeutic"     = "#2C7FB8",
+                               "Pro-/Metaphylactic" = "#E07A5F"),
+                    breaks = c("Therapeutic", "Pro-/Metaphylactic")) +
+  labs(x = NULL,
+       y = "Proportion of antibiotic mass",
+       fill = NULL,
+       title = "Therapeutic vs Pro-/Metaphylactic AMU") +
+  theme_minimal(base_size = 9) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor   = element_blank(),
+    axis.ticks.x       = element_line(colour = "grey70"),
+    legend.position    = "top",
+    plot.title         = element_text(hjust = 0, size = 12)
+  )
+
+if (save_outputs) {
+  ggsave(out_path("figure.therapeutic_mass_barplot.png"), therapeutic_mass_barplot,
+         width = 8.9, height = 8.9, units = "cm", dpi = 300)
+}
+
+rm(plot_df, plot_df_mass)
+```
+
+# 5 | Drug disappearance
+```{r}
+drug_use_ml <- dplyr::bind_rows(
+  setNames(
+    mget(paste0("treated_animals_", 1:5)),
+    paste0("farm", 1:5)
+  ),
+  .id = "farm"
+) %>%
+  dplyr::mutate(regimen_ml = mL_given * days_given * times_given_per_day) %>%
+  dplyr::group_by(farm, drug) %>%
+  dplyr::summarise(
+    total_ml = if (all(is.na(regimen_ml))) NA_real_
+               else sum(regimen_ml, na.rm = TRUE),
+    n_missing_ml = sum(is.na(regimen_ml)),
+    .groups = "drop"
+  ) %>%
+  dplyr::arrange(farm, drug)
+
+tube_drugs <- c(
+  "Amoxi-Mast",
+  "Orbenin-DC",
+  "Dry-Clox",
+  "Spectramast-DC",
+  "Spectramast-LC",
+  "Polymast",
+  "Quartermaster1",
+  "Quartermaster2"
+)
+
+drug_use_ml <- drug_use_ml %>%
+  dplyr::mutate(
+    is_tube = drug %in% tube_drugs,
+    total_use = dplyr::if_else(is_tube, total_ml / 10, total_ml),
+    unit = dplyr::if_else(is_tube, "tubes", "mL")
+  ) %>%
+  dplyr::select(-is_tube, n_missing_ml)
+
+if (save_outputs){
+  write.csv(drug_use_ml, out_path("table.recorded_use.csv"))
+}
+```
+
+# 2 | Descriptive interpretation
+```{r}
+# Size and scope of dataset
+cat("The dataset contained records of", sum(unlist(lapply(raw_list, \(df) nrow(df)))), "health events in", sum(sapply(raw_list, \(df) length(unique(df$id)))), "unique animals.")
+
+cat("These health events in the raw dataset translated into", sum(unlist(lapply(treatments, \(df) nrow(df)))), "antibiotic regimens administered to", sum(sapply(treatments, \(df) length(unique(df$id)))), "unique animals in the clean dataset.")
+
+cat("The farms ranged in average herd size from", min(unlist(sapply(farms, \(i) get(paste0("farm", i, "_np_bar"))))), "to", max(unlist(sapply(farms, \(i) get(paste0("farm", i, "_np_bar"))))), "total animals.")
+
+# Health events
+cat("Of our 15 standardized indications, farms recorded", min(unlist(lapply(treatments, \(df) length(unique(df$event))))), "to", max(unlist(lapply(treatments, \(df) length(unique(df$event))))), " during enrollment.")
+
+## For each farm, what was the highest IR event?
+ir_tbl %>%
+  group_by(farm) %>%
+  slice_max(ir, n = 1, with_ties = FALSE)
+
+summary(subset(ir_tbl, event =="Foot Health")$ir)
+summary(subset(ir_tbl, event =="Youngstock GI")$ir)
+summary(subset(ir_tbl, event =="Youngstock Resp")$ir)
+
+ir_tbl %>%
+  group_by(event) %>%
+  summarise(
+    min_c = min(ir, na.rm = TRUE),
+    max_c = max(ir, na.rm = TRUE)
+  )
+
+## For each farm, what was the lowest IR event?
+summary(subset(ir_tbl, event =="C-Section")$ir)
+summary(subset(ir_tbl, event =="Cow GI")$ir)
+summary(subset(ir_tbl, event =="Pinkeye")$ir)
+
+ir_tbl %>%
+  filter(!event %in% c("Cow GI","Pinkeye","C-Section")) %>%
+  group_by(farm) %>%
+  slice_min(ir, n = 1, with_ties = FALSE)
+
+summary(subset(ir_tbl, event =="Infection/Fever")$ir)
+summary(subset(ir_tbl, event =="DA")$ir)
+
+summary(subset(ir_tbl, event =="Cow GI")$ir)
+summary(subset(ir_tbl, event =="Cow Resp")$ir)
+
+## For each farm, what indication was most treated with antibiotics?
+tx_ir_tbl %>%
+  filter(ab_class=="Any antibiotic", cases>0) %>%
+  group_by(farm) %>%
+  select(farm, event, ab_pct) %>%
+  slice_max(ab_pct, n = 1, with_ties = TRUE) %>%
+  group_by(event) %>%
+  print(n=Inf)
+
+tx_ir_tbl %>%
+  filter(ir_per_100>0) %>%
+  group_by(farm) %>%
+  slice_max(tx_prop, n = 1, with_ties = TRUE) %>%
+  print(n=Inf)
+
+plot_tbl %>%
+  filter(ir_per_100>0) %>%
+  group_by(farm) %>%
+  slice_max(tx_prop, n = 1, with_ties = TRUE) %>%
+  ungroup() %>%
+  distinct(event)
+
+plot_tbl %>%
+  filter(ir_per_100>0) %>%
+  filter(event %in% c("C-Section","Cow Resp","Navel/Joint Ill",
+                      "Youngstock Resp","Infection/Fever",
+                      "Reproductive","Dry","Pinkeye",
+                      "Systemic Mastitis")) %>%
+  group_by(event) %>%
+  summarise(
+    min_c = min(tx_prop, na.rm = TRUE),
+    max_c = max(tx_prop, na.rm = TRUE)
+  )
+
+plot_tbl %>%
+    filter(ir_per_100>0) %>%
+  group_by(event) %>%
+  summarise(
+    min_c = min(tx_prop),
+    max_c = max(tx_prop), 
+    range = max(tx_prop)-min(tx_prop)
+  ) %>%
+  arrange(range)
+
+### Indications which 100% treatment on at least one farm
+unique(subset(tx_ir_tbl,ab_pct==100)$event)
+
+tx_ir_tbl %>%
+  filter(event %in% c("Systemic Mastitis","Infection/Fever","Dry", "Reproductive") & ab_class=="Any antibiotic") %>%
+  group_by(event) %>%
+  summarise(
+    min_c = min(ab_pct, na.rm = TRUE),
+    max_c = max(ab_pct, na.rm = TRUE)
+  )
+
+### Indications with >90% treatment on all farms with at least 1 case
+tx_ir_tbl %>%
+  filter(ab_class=="Any antibiotic" & cases>0) %>%
+  group_by(event) %>%
+  filter(all(ab_pct > 90)) %>%
+  ungroup() %>%
+  pull(event) %>%
+  unique()
+
+## For each farm, what indication was least treated with antibiotics?
+tx_ir_tbl %>%
+  filter(cases>0 & ab_class=="Any antibiotic") %>%
+  group_by(farm) %>%
+  select(farm, event, ab_pct) %>%
+  slice_min(ab_pct, n = 1, with_ties = TRUE) %>%
+  print(n=Inf)
+
+summary(subset(tx_ir_tbl, event =="Foot Health" & ab_class=="Any antibiotic")$ab_pct)
+summary(subset(tx_ir_tbl, event =="Cow GI" & ab_class=="Any antibiotic")$ab_pct)
+
+# AMU patterns
+cat("They used", min(unlist(lapply(protocols, \(df) sum(df$orig)))), "to", max(unlist(lapply(protocols, \(df) sum(df$orig)))), "antimicrobial protocols each, with a total of", length(unique(unlist(lapply(treatments, \(df) df$active_ab)))), "different antibiotics ingredients belonging to", length(unique(unlist(lapply(treatments, \(df) df$ab_class)))), "different classes.")
+
+cat("There were ",
+    nrow(unique(do.call(rbind, lapply(treatments, \(df) df[, c("active_ab","event")])))),
+    "total unique combinations of active antibiotic x event in the dataset, ranging from",
+    min(unlist(lapply(treatments, \(df) nrow(unique(df[, c("active_ab","event")]))))), 
+    "to",
+    max(unlist(lapply(treatments, \(df) nrow(unique(df[, c("active_ab","event")]))))),
+    "unique combinations per farm.")
+
+## Whole-farm level
+treemap_regimens_all_tbl %>%
+  group_by(farm) %>%
+  slice_max(pct, n = 1, with_ties = TRUE)
+
+treemap_mass_all_tbl %>%
+  group_by(farm) %>%
+  slice_max(pct, n = 1, with_ties = TRUE)
+
+cat(
+  "The proportion of regimens given to cows ranged from",
+  sprintf("%.1f to %.1f%%",
+    100 * min(sapply(unique(treemap_regimens_all_tbl$farm), \(f)
+      sum(subset(treemap_regimens_all_tbl,
+                 treemap_regimens_all_tbl$farm == f &
+                 treemap_regimens_all_tbl$age_group == "Cow")$pct)
+    )),
+    100 * max(sapply(unique(treemap_regimens_all_tbl$farm), \(f)
+      sum(subset(treemap_regimens_all_tbl,
+                 treemap_regimens_all_tbl$farm == f &
+                 treemap_regimens_all_tbl$age_group == "Cow")$pct)
+    ))
+  ),
+  "on the five farms.\n"
+)
+
+cat(
+  "The proportion of mass given to cows ranged from",
+  sprintf("%.1f to %.1f%%",
+    100 * min(sapply(unique(treemap_mass_all_tbl$farm), \(f)
+      sum(subset(treemap_mass_all_tbl,
+                 treemap_mass_all_tbl$farm == f &
+                 treemap_mass_all_tbl$age_group == "Cow")$pct)
+    )),
+    100 * max(sapply(unique(treemap_mass_all_tbl$farm), \(f)
+      sum(subset(treemap_mass_all_tbl,
+                 treemap_mass_all_tbl$farm == f &
+                 treemap_mass_all_tbl$age_group == "Cow")$pct)
+    ))
+  ),
+  "on the five farms.\n"
+)
+
+unique(subset(treemap_regimens_all_tbl, age_group=="Cow")$ab_class)
+
+unique(subset(treemap_regimens_all_tbl, ab_class=="Penicillins" & age_group=="Cow")$event)
+unique(subset(treemap_regimens_all_tbl, ab_class=="Cephalosporins" & age_group=="Cow")$event)
+
+lapply(treatments_youngstock, \(df) nrow(subset(df, df$ab_class=="Fluoroquinolones")))
+lapply(treatments_youngstock, \(df) nrow(subset(df, df$ab_class=="Lincosamides")))
+lapply(treatments_youngstock, \(df) nrow(subset(df, df$ab_class=="Trimethoprim")))
+
+
+cat("In cows, the indication with the greatest number of antibiotic classes administered was infection/fever, with", length(unique(unlist(lapply(treatments_cows, \(df) subset(df, df$event=="Infection/Fever")$ab_class)))), ".", "In youngstock,", length(unique(unlist(lapply(treatments, \(df) subset(df, df$event=="Youngstock Resp")$ab_class)))), "antibiotic classes were used in the treatment of respiratory disease.")
+
+# Therapeutic AMU
+## Regimen level
+treemap_regimens_therapeutic_tbl %>%
+  group_by(farm) %>%
+  slice_max(pct, n = 1)
+
+treemap_regimens_all_tbl %>%
+  group_by(farm) %>%
+  summarise(
+    total_regimens = sum(n_regimens),
+    other_regimens = sum(n_regimens[!event %in% c("VFD", "Dry")]),
+    other_pct      = other_regimens / total_regimens * 100,
+    .groups        = "drop"
+  )
+
+treemap_mass_all_tbl %>%
+  group_by(farm) %>%
+  summarise(
+    total_regimens = sum(mass_ab),
+    other_regimens = sum(mass_ab[!event %in% c("VFD", "Dry")]),
+    other_pct      = other_regimens / total_regimens * 100,
+    .groups        = "drop"
+  )
+
+treemap_regimens_therapeutic_tbl %>%
+  group_by(farm) %>%
+  slice_max(pct, n = 1, with_ties = TRUE)
+
+treemap_mass_therapeutic_tbl %>%
+  group_by(farm) %>%
+  slice_max(pct, n = 1, with_ties = TRUE)
+
+cat(
+  "The proportion of regimens given to cows for therapeutic indications ranged from",
+  sprintf("%.1f to %.1f%%",
+    100 * min(sapply(unique(treemap_regimens_therapeutic_tbl$farm), \(f)
+      sum(subset(treemap_regimens_therapeutic_tbl,
+                 treemap_regimens_therapeutic_tbl$farm == f &
+                 treemap_regimens_therapeutic_tbl$age_group == "Cow")$pct)
+    )),
+    100 * max(sapply(unique(treemap_regimens_therapeutic_tbl$farm), \(f)
+      sum(subset(treemap_regimens_therapeutic_tbl,
+                 treemap_regimens_therapeutic_tbl$farm == f &
+                 treemap_regimens_therapeutic_tbl$age_group == "Cow")$pct)
+    ))
+  ),
+  "on the five farms.\n"
+)
+
+cat(
+  "The proportion of regimens given to youngstock for therapeutic indications ranged from",
+  sprintf("%.1f to %.1f%%",
+    100 * min(sapply(unique(treemap_regimens_therapeutic_tbl$farm), \(f)
+      sum(subset(treemap_regimens_therapeutic_tbl,
+                 treemap_regimens_therapeutic_tbl$farm == f &
+                 treemap_regimens_therapeutic_tbl$age_group == "Youngstock")$pct)
+    )),
+    100 * max(sapply(unique(treemap_regimens_therapeutic_tbl$farm), \(f)
+      sum(subset(treemap_regimens_therapeutic_tbl,
+                 treemap_regimens_therapeutic_tbl$farm == f &
+                 treemap_regimens_therapeutic_tbl$age_group == "Youngstock")$pct)
+    ))
+  ),
+  "on the five farms.\n"
+)
+
+## Mass level
+treemap_mass_therapeutic_tbl %>%
+  group_by(farm) %>%
+  slice_max(pct, n = 1)
+
+cat(
+  "The proportion of mass given to cows for therapeutic indications ranged from",
+  sprintf("%.1f to %.1f%%",
+    100 * min(sapply(unique(treemap_mass_therapeutic_tbl$farm), \(f)
+      sum(subset(treemap_mass_therapeutic_tbl,
+                 treemap_mass_therapeutic_tbl$farm == f &
+                 treemap_mass_therapeutic_tbl$age_group == "Cow")$pct)
+    )),
+    100 * max(sapply(unique(treemap_mass_therapeutic_tbl$farm), \(f)
+      sum(subset(treemap_mass_therapeutic_tbl,
+                 treemap_mass_therapeutic_tbl$farm == f &
+                 treemap_mass_therapeutic_tbl$age_group == "Cow")$pct)
+    ))
+  ),
+  "on the five farms.\n"
+)
+
+```
+

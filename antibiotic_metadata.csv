@@ -1,0 +1,47 @@
+drug,manufacturer,active_ab,ab_class,concentration,Dosage_mg.kg,route,ad_m,ddd_v,dcd_v,adjF
+Agrimycin,Huvepharma,Oxytetracycline,Tetracyclines,200,,,,6.5,23,
+Albadry1,,Procaine penicillin,Penicillins,,,,,,,
+Albadry2,,Novobiocin,Aminocoumarin,,,,,,,
+Amoxi-Mast,Merck,Amoxicillin,Penicillins,6.25,0.1,Intramammary,0.1,0.1,0.3,1
+Aureomycin,Zoetis,Chlortetracycline,Tetracyclines,10000,22,Oral,22,22,138,1
+Baytril,Elanco,Enrofloxacin,Fluoroquinolones,100,2.5,SQ,2.5,4.2,16,1
+Biomycin,Boehringer Ingelheim,Oxytetracycline,Tetracyclines,200,17.6,IM/SQ,17.6,6.5,23,1
+Cefenil,Norbrook,Ceftiofur,Cephalosporins,50,2.3,IM,,1,4,
+Ceftiflex,Generic,Ceftiofur,Cephalosporins,50,2.2,IM/SQ,,1,4,
+Draxxin,Zoetis,Tulathromycin,Macrolides,100,2.5,SQ,2.5,0.3,2.5,1
+Draxxin KP,Zoetis,Tulathromycin,Macrolides,100,2.5,SQ,2.5,0.3,2.5,1
+Dry-Clox,Boehringer Ingelheim,Cloxacillin,Penicillins,50,0.79,Intramammary,0.79,4,4,1
+Duramycin,Durvet,Oxytetracycline,Tetracyclines,200,17.6,,,6.5,23,
+Enroflox,Norbrook,Enrofloxacin,Fluoroquinolones,100,7.5,IM/SQ,,4.2,16,
+Excede,Zoetis,Ceftiofur,Cephalosporins,200,6.6,SQ,6.6,1,6.6,7
+Excenel,Zoetis,Ceftiofur,Cephalosporins,50,1.1,IM/SQ,1.1,1,4,1
+Increxxa,Elanco,Tulathromycin,Macrolides,100,2.5,SQ,,0.3,2.5,
+Lincomycin,Generic,Lincomycin,Lincosamides,300,13,IM,13,13,62,1
+Liquamycin,Zoetis,Oxytetracycline,Tetracyclines,200,19.8,IM/SQ,19.8,6.5,23,1
+Loncor,Elanco,Florfenicol,Amphenicols,300,40,IM/SQ,,13,40,
+Macrosyn,Bimeda,Tulathromycin,Macrolides,100,2.5,SQ,,0.3,2.5,
+Micotil,Elanco,Tilmicosin,Macrolides,300,15,SQ,,4,9.8,
+Naxcel,Zoetis,Ceftiofur,Cephalosporins,50,1.1,IM/SQ,1.1,1,4,1
+Norfenicol,Norbrook,Florfenicol,Amphenicols,300,40,IM/SQ,,13,40,
+Noromycin,Norbrook,Oxytetracycline,Tetracyclines,300,,,,6.5,23,
+Nuflor,Merck,Florfenicol,Amphenicols,300,40,IM/SQ,,13,40,
+Orbenin-DC,Merck,Cloxacillin,Penicillins,50,0.78,Intramammary,0.78,3.12,3.12,1
+Penicillin,Generic,Procaine penicillin,Penicillins,179.64,13.17,IM,13.17,13,46,1
+Polyflex,Boehringer Ingelheim,Ampicillin,Penicillins,250,11,IM,11,11,37,1
+Polymast,Boehringer Ingelheim,Hetacillin,Penicillins,6.25,0.1,Intramammary,0.1,0.1,0.3,1
+Pro-Pen-G,Bimeda,Procaine penicillin,Penicillins,180,3.96,IM,3.96,13,46,1
+Quartermaster1,US Vet,Procaine penicillin,Penicillins,59.9,0.94,Intramammary,0.94,3.77,3.77,1
+Quartermaster2,US Vet,Streptomycin,Aminoglycosides,100,1.57,Intramammary,1.57,6.29,6.29,1
+Resflor Gold,Merck,Florfenicol,Amphenicols,300,40,SQ,40,13,40,1
+Spectramast-LC,Zoetis,Ceftiofur,Cephalosporins,12.5,0.2,Intramammary,0.2,0.2,0.6,1
+SulfaMed,Bimeda,Sulfadimethoxine,Sulfonamides,400,,IV,,30,90,
+Sulfamethoxazole,Generic,Sulfamethoxazole,Sulfonamides,800,33,Oral,33,33,99,1
+Today,Boehringer Ingelheim,Cephapirin,Cephalosporins,20,,Intramammary,,1,3,
+Tomorrow,Boehringer Ingelheim,Cephapirin,Cephalosporins,30,,Intramammary,,4,4,
+Topical oxytetracycline,Generic,Tetracycline,Tetracyclines,1000,3.14,Topical,3.14,6.5,23,1
+Trimethoprim,Generic,Trimethoprim,Trimethoprim,160,4.8,Oral,4.8,4.8,23,1
+Tulissin,Virbac,Tulathromycin,Macrolides,100,2.5,SQ,,0.3,2.5,
+Tylan,Elanco,Tylosin,Macrolides,200,17.6,IM,,13,59,
+Vetrimycin,VetOne,Oxytetracycline,Tetracyclines,200,4.1,SQ,,6.5,23,
+Zactran,Boehringer Ingelheim,Gamithromycin,Macrolides,150,6,SQ,,,,
+Zuprevo,,Tildiprosin,Macrolides,,,,,,,
