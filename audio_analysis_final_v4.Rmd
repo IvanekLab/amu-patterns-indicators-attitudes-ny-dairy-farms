@@ -549,7 +549,7 @@ p_ir <- ggplot(plot_tbl, aes(x = farm, y = seg_ir, fill = ab_cat)) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +  # bars sit on the axis
   scale_fill_manual(values = fill_cols, breaks = fill_levels, name = "Antibiotic class") +
   guides(fill = guide_legend(ncol = 2)) +
-  labs(x = "Farm", y = "Incidence (cases per 1,000 animal-weeks)") +
+  labs(x = "Farm", y = "FreqTt (cases per 1,000 animal-weeks)") +
   theme_minimal(base_size = 8) +
   theme(
     legend.position          = "inside",
